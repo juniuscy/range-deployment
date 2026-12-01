@@ -636,6 +636,8 @@ main.am #af-go{margin-top:2px}
 .wkr{display:flex;gap:8px;font-size:14px;margin:2px 0}.wkr span{flex:none;width:34px;color:var(--muted);font-weight:600}.wkr b{flex:1;min-width:0;font-weight:600}
 .wkm{display:flex;align-items:center;gap:10px;padding:8px 10px;margin-top:6px;background:#fff;border:1px solid var(--line);border-radius:var(--r-sm)}
 .wkm .wkn{flex:1;min-width:0}.wkm .wkn small{display:block;color:var(--muted);font-size:12.5px}.wkm .wkn small.wkch{color:var(--flag);font-weight:600}
+.dmo-btns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}.dmo-btns .btn{margin:0;display:flex;align-items:center;justify-content:center;text-align:center;min-width:0;padding-left:8px;padding-right:8px;white-space:nowrap;font-size:clamp(15px,4.6vw,17px)}
+.dmo-btns .btn.busy{opacity:.7;pointer-events:none}.dmo-pic{display:block;margin-top:8px}.dmo-pic img{display:block;max-width:100%;max-height:260px;border:1px solid var(--line);border-radius:8px}
 .wkat{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.wkat label.f{margin:0 0 6px;min-width:0}.wkat input{width:100%;box-sizing:border-box;min-width:0;height:48px}
 .wkm .ib{min-height:36px;padding:4px 12px;font-size:14px;flex:none;min-width:76px}.wkm.ok .wkn b{text-decoration:line-through;text-decoration-color:#22C55E}.wkm.ok .wkn small{color:#15803D}
 .gcp{display:flex;align-items:center;gap:10px;padding:6px 8px;margin-top:4px;background:#fff;border:1px solid var(--line);border-radius:var(--r-sm);cursor:pointer}
@@ -5415,6 +5417,169 @@ function drawYg(){
   A().querySelectorAll('[data-fbst]').forEach(b => b.onclick = () => { const [id, st] = b.dataset.fbst.split('|'); upd(b, id, { status: st }, st === 'Done' ? 'Marked done' : 'Marked seen'); });
 }
 
+/* ---------- Duty Manager roster from a picture: read it on the phone (Tesseract OCR), then check and save ---------- */
+const DMO_TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const DMO_OPT = { workerPath: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+  corePath: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1', langPath: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int' };
+let dmoLib = null;
+function dmoLoad(){
+  if (window.Tesseract) return Promise.resolve(window.Tesseract);
+  if (dmoLib) return dmoLib;
+  dmoLib = new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = DMO_TESS; sc.onload = () => ok(window.Tesseract);
+    sc.onerror = () => { dmoLib = null; no(new Error('Could not load the picture reader. Check the internet connection and try again.')); }; document.head.appendChild(sc); });
+  return dmoLib;
+}
+/* black text on coloured cells: each pixel becomes its brightest colour, so coloured cells turn light and the text stays dark; small pictures are scaled up */
+function dmoPrep(img){
+  const want = Math.max(1, Math.min(3, 3300 / img.naturalWidth));
+  const w = Math.round(img.naturalWidth * want), h = Math.round(img.naturalHeight * want);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, w, h);
+  const d = x.getImageData(0, 0, w, h), p = d.data;
+  for (let i = 0; i < p.length; i += 4) { const v = Math.max(p[i], p[i + 1], p[i + 2]); p[i] = p[i + 1] = p[i + 2] = v; }   // coloured cell -> light, black text stays dark
+  x.putImageData(d, 0, 0);
+  return c;
+}
+/* the table's rows: the horizontal lines run across most of the picture. A row whose line was not seen
+   (blurred photo) is about 2 or 3 rows high: it is cut into rows of the usual height. */
+function dmoBands(c){
+  const w = c.width, h = c.height, p = c.getContext('2d').getImageData(0, 0, w, h).data, lineY = [];
+  for (let y = 0; y < h; y++) { let n = 0; for (let x = 0; x < w; x += 2) if (p[(y * w + x) * 4] < 170) n++; if (n > w * 0.25 / 2) lineY.push(y); }
+  const lines = []; lineY.forEach(y => { const l = lines[lines.length - 1]; if (l && y - l[1] <= 3) l[1] = y; else lines.push([y, y]); });
+  let bands = [];
+  for (let i = 1; i < lines.length; i++) { const y0 = lines[i - 1][1] + 2, y1 = lines[i][0] - 2; if (y1 - y0 >= 18) bands.push([y0, y1]); }
+  if (bands.length >= 3) {
+    const hs = bands.map(b => b[1] - b[0]).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)];
+    bands = [].concat(...bands.map(([y0, y1]) => { const k = Math.round((y1 - y0) / med); if (k < 2 || (y1 - y0) < med * 1.6) return [[y0, y1]];
+      const step = (y1 - y0) / k; return Array.from({ length: k }, (_, j) => [Math.round(y0 + j * step), Math.round(y0 + (j + 1) * step)]); }));
+  }
+  return bands;
+}
+/* a photo taken a little crooked: find the angle that makes the rows straightest, and turn it back */
+function dmoDeskew(c){
+  const sw = 700, sc = sw / c.width, sh = Math.round(c.height * sc);
+  const t = document.createElement('canvas'); t.width = sw; t.height = sh; t.getContext('2d').drawImage(c, 0, 0, sw, sh);
+  const p = t.getContext('2d').getImageData(0, 0, sw, sh).data, dark = [];
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) if (p[(y * sw + x) * 4] < 140) dark.push(x, y);
+  let best = 0, bestV = -1;
+  for (let a = -4; a <= 4.001; a += 0.25) {
+    const tn = Math.tan(a * Math.PI / 180), rows = new Float64Array(sh + 400);
+    for (let i = 0; i < dark.length; i += 2) { const yy = Math.round(dark[i + 1] - dark[i] * tn) + 200; if (yy >= 0 && yy < rows.length) rows[yy]++; }
+    let v = 0; for (let i = 0; i < rows.length; i++) v += rows[i] * rows[i];
+    if (v > bestV) { bestV = v; best = a; }
+  }
+  if (Math.abs(best) < 0.2) return c;
+  const r = document.createElement('canvas'); r.width = c.width; r.height = c.height;
+  const x = r.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, r.width, r.height);
+  x.translate(r.width / 2, r.height / 2); x.rotate(-best * Math.PI / 180); x.drawImage(c, -c.width / 2, -c.height / 2);
+  return r;
+}
+const DMO_MON = { JAN: 1, FEB: 2, MAR: 3, APR: 4, MAY: 5, JUN: 6, JUL: 7, AUG: 8, SEP: 9, OCT: 10, NOV: 11, DEC: 12 };
+const DMO_DOW = /^(MON|TUE|TUES|WED|THU|THUR|THURS|FRI|SAT|SUN)(DAY)?$/i;
+const DMO_SKIP = /^(PH|AM|PM|DM|EID|HQ|NIL|NA|N\/A|OFF|DUTY|MANAGER|CONTACT|NUMBER|REMARKS|DATES?|DAY)$/i;
+const dmoPad = n => String(n).padStart(2, '0');
+/** one OCR line -> { date: 'yyyy-mm-dd' | '', name } */
+function dmoLine(t, yr){
+  t = String(t || '').replace(/[|\[\]{}_~\u201C\u201D"]/g, ' ').replace(/\s+/g, ' ').trim();
+  let date = '', rest = t, m;
+  // 01-Dec-26, 1 Dec 2026, 01-DEC-26 (O read as 0 and the other way)
+  if ((m = t.match(/(?:^|[^A-Za-z0-9])([0-3OoIlit]?[0-9OoIlit])\s*[-\u2013.\/: ]?\s*([A-Za-z]{3})[a-z]*\.?\s*[-\u2013.\/: ]?\s*(\d{2,4})?/))) {
+    const d = +String(m[1]).replace(/[Oo]/g, '0').replace(/[Ilit]/g, '1'), mo = DMO_MON[m[2].toUpperCase()];
+    if (mo && d >= 1 && d <= 31) { let y = m[3] ? +m[3] : yr; if (y < 100) y += 2000; date = y + '-' + dmoPad(mo) + '-' + dmoPad(d); rest = t.slice(m.index + m[0].length); }
+  }
+  if (!date && (m = t.match(/\b(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})\b/))) {
+    let y = +m[3]; if (y < 100) y += 2000;
+    if (+m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) { date = y + '-' + dmoPad(m[2]) + '-' + dmoPad(m[1]); rest = t.slice(m.index + m[0].length); }
+  }
+  // the name: the longest run of words with letters (the EID and the phone number are numbers)
+  const runs = []; let cur = [];
+  rest.split(' ').forEach(w => {
+    const ok = /^[A-Za-z][A-Za-z'\u2019.\-@]*$/.test(w) && !DMO_DOW.test(w) && !DMO_SKIP.test(w);
+    if (ok) cur.push(w); else { if (cur.length) runs.push(cur); cur = []; }
+  });
+  if (cur.length) runs.push(cur);
+  const best = runs.sort((a, b) => b.join(' ').length - a.join(' ').length)[0] || [];
+  const name = best.map(w => w.replace(/^[Il|]+(?=[A-Z][a-z])/, '')                      // the cell's border read as I
+    .replace(/([a-z])([A-Z])/g, '$1 $2')).join(' ').replace(/\.$/, '').replace(/\s+/g, ' ').trim();   // LimWenYun -> Lim Wen Yun
+  return { date, name: name.length >= 3 ? name : '', raw: t };
+}
+function dmoLev(a, b){
+  a = a.toLowerCase().replace(/[^a-z]/g, ''); b = b.toLowerCase().replace(/[^a-z]/g, '');   // spaces and case do not count
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+/** OCR lines -> rows { date, name }. A date that could not be read is taken from the row above (the roster runs day by day). */
+function dmoRows(lines, yr){
+  const out = [];
+  lines.forEach(l => { const r = dmoLine(l, yr); if (r.date || r.name) out.push(r); });
+  const first = out.findIndex(r => r.date && r.name);          // skips the title and the header
+  const rows = first < 0 ? [] : out.slice(first);
+  for (let i = 1; i < rows.length; i++) {
+    if (!rows[i].date && rows[i].name && rows[i - 1].date) { const d = new Date(rows[i - 1].date + 'T12:00:00'); d.setDate(d.getDate() + 1); rows[i].date = d.getFullYear() + '-' + dmoPad(d.getMonth() + 1) + '-' + dmoPad(d.getDate()); rows[i].guessed = true; }
+  }
+  return rows;
+}
+const dmoNear = (a, b) => dmoLev(a, b) <= Math.max(1, Math.floor(Math.min(a.length, b.length) / 5));
+/** the readings of the same picture (row by row, whole page) -> one roster. For each date the name that agrees
+ *  best with the rest wins (a person is on duty several times a month; misread text is a one-off), then
+ *  each name is spelt as in the app (known) or as it is read most often. */
+function dmoMerge(sets, known){
+  const all = [].concat(...sets).filter(r => r.date && r.name);
+  const score = n => all.filter(r => dmoNear(r.name, n)).length + ((known || []).some(k => dmoNear(k, n)) ? 5 : 0);
+  const byDate = {};
+  all.forEach(r => { const c = byDate[r.date], sc = score(r.name);          // a date read off the row beats one worked out from the row above
+    if (!c || (c.guessed && !r.guessed) || (!!c.guessed === !!r.guessed && sc > c.sc)) byDate[r.date] = { date: r.date, name: r.name, sc, guessed: r.guessed }; });
+  const rows = Object.values(byDate).sort((a, b) => (a.date < b.date ? -1 : 1));
+  const count = {}; rows.forEach(r => { count[r.name] = (count[r.name] || 0) + 1; });
+  rows.forEach(r => {
+    const k = (known || []).find(x => dmoNear(x, r.name));
+    if (k) { r.name = k; return; }
+    let best = r.name; Object.keys(count).forEach(o => { if (dmoNear(o, r.name) && count[o] > count[best]) best = o; }); r.name = best;
+  });
+  // days missing between the first and the last date read
+  const missing = [];
+  if (rows.length) for (let d = new Date(rows[0].date + 'T12:00:00'); ; d.setDate(d.getDate() + 1)) {
+    const ds = d.getFullYear() + '-' + dmoPad(d.getMonth() + 1) + '-' + dmoPad(d.getDate()); if (ds > rows[rows.length - 1].date) break;
+    if (!byDate[ds]) missing.push(ds);
+  }
+  return { rows: rows.filter(r => r.sc >= 1.5 || rows.length < 4), unsure: rows.filter(r => r.sc < 1.5 && rows.length >= 4).map(r => r.date), missing };
+}
+/** a picture file -> { rows: [{ date, name }], unsure: [dates], missing: [dates] } */
+async function dmoRead(file, known, onPct){
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('That file is not a picture.')); i.src = url; });
+    const T = await dmoLoad();
+    const w = await T.createWorker('eng', 1, DMO_OPT);
+    try {
+      await w.setParameters({ tessedit_pageseg_mode: '6', preserve_interword_spaces: '1' });
+      const c = dmoDeskew(dmoPrep(img)), bands = dmoBands(c);
+      let lines = [], text = '';
+      const yr = new Date().getFullYear(), sets = [];
+      if (bands.length >= 3) {                     // a table with lines: read row by row (nothing skipped)
+        for (let i = 0; i < bands.length; i++) {
+          const [y0, y1] = bands[i], rc = document.createElement('canvas'); rc.width = c.width; rc.height = y1 - y0 + 16;
+          const x = rc.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, rc.width, rc.height); x.drawImage(c, 0, y0, c.width, y1 - y0, 0, 8, c.width, y1 - y0);
+          const { data } = await w.recognize(rc);
+          const t = String(data.text || '').replace(/\s+/g, ' ').trim();
+          if (t) { lines.push(t); text += t + '\n'; }
+          if (onPct) onPct(Math.round((i + 1) / bands.length * 85));
+        }
+        sets.push(dmoRows(lines, yr));
+      }
+      {                                            // and the whole page at once
+        if (onPct) onPct(bands.length >= 3 ? 90 : 40);
+        const { data } = await w.recognize(c);
+        sets.push(dmoRows((data.lines || []).map(l => l.text), yr)); text += '\n' + data.text;
+      }
+      return Object.assign(dmoMerge(sets, known), { text, bands: bands.length });
+    } finally { w.terminate(); }
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 60000); }
+}
+const dmoOut = ds => { const d = new Date(ds + 'T12:00:00'); return dmoPad(d.getDate()) + '-' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + '-' + String(d.getFullYear()).slice(2); };
+
 /* ---------- Duty Manager roster (planned by another department; pasted in here) ---------- */
 const ymLabel = ym => MONL[+ym.slice(5, 7) - 1] + ' ' + ym.slice(0, 4);
 const ymAdd = (ym, n) => { const d = new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
@@ -5445,9 +5610,9 @@ function drawDm(d){
   const myD = S.dmx && MGR_ROLES.includes(S.me.role) && S.dmx.mine.length ? `<h3 style="margin-top:0">My DM duties</h3>${dmMyDays(S.dmx, 6)}<p class="small muted" style="margin:-4px 0 14px">Swap or hand over your own day: it changes straight away and everyone is emailed.</p>` : '';
   A().innerHTML = myD + `<div class="ttiles" style="grid-template-columns:repeat(2,1fr)">${tile(d.thisMonth, 'this')}${tile(d.nextMonth, 'next')}</div>
     <div class="sec"><h3 style="margin-top:0">Paste the DM roster</h3>
-      <p class="small muted" style="margin:0 0 8px">Copy the rows of the other department's schedule and paste below. The whole table works (Day, Dates, EID, Duty HQ Manager); only the date and name are kept. Dates already in the list are replaced.</p>
+      <p class="small muted" style="margin:0 0 8px">Copy the rows of the other department's schedule and paste below, or tap Read a picture to take the dates and names from a screenshot or photo of it. The whole table works (Day, Dates, EID, Duty HQ Manager); only the date and name are kept. Dates already in the list are replaced.</p>
       <textarea id="dm-p" rows="6" style="width:100%;font:14px/1.4 ui-monospace,monospace" placeholder="1/11/2026&#9;JOHN TAN&#10;2/11/2026&#9;SARAH LEE"></textarea>
-      <div style="display:flex;gap:8px;margin-top:8px"><button class="btn" id="dm-s">Save roster</button></div>
+      <div class="dmo-btns"><label class="btn ghost" id="dm-pic" role="button" tabindex="0"><input type="file" accept="image/*" id="dm-f" hidden>Read a picture</label><button class="btn" id="dm-s">Save roster</button></div>
       <div id="dm-msg"></div></div>
     <div class="wkbar"><button class="btn ghost" id="dm-pv">Prev</button><h2>${esc(ymLabel(d.month))}</h2><button class="btn ghost" id="dm-nx">Next</button></div>
     <div class="scroll"><table class="t">${rows.join('')}</table></div>
@@ -5456,6 +5621,26 @@ function drawDm(d){
   dmWireDays(A(), () => admDm(d.month));
   $('#dm-pv').onclick = () => admDm(ymAdd(d.month, -1));
   $('#dm-nx').onclick = () => admDm(ymAdd(d.month, 1));
+  $('#dm-f').onchange = async () => {
+    const f = $('#dm-f').files[0]; if (!f) return;
+    const b = $('#dm-pic'), lab = b.lastChild, was = lab.textContent;
+    b.classList.add('busy'); b.setAttribute('aria-disabled', 'true'); lab.textContent = 'Reading the picture...';
+    try {
+      const r = await dmoRead(f, (d.names || []).concat(Object.values(S.dm || {})), p => { lab.textContent = 'Reading the picture... ' + p + '%'; });
+      if (!r.rows.length) { toast('No dates and names found in that picture. Try a clearer one, or paste the rows.', true); return; }
+      const odd = r.unsure.concat(r.missing).sort();
+      const lines = r.rows.map(x => ({ d: x.date, t: dmoOut(x.date) + '  ' + x.name })).concat(odd.map(ds => ({ d: ds, t: dmoOut(ds) + '  ' })))
+        .sort((a, b2) => (a.d < b2.d ? -1 : 1)).map(x => x.t);
+      $('#dm-p').value = lines.join('\n'); $('#dm-p').rows = Math.min(14, Math.max(6, lines.length));
+      const url = URL.createObjectURL(f);
+      $('#dm-msg').innerHTML = `<div class="note" style="margin-top:8px"><b>Read ${r.rows.length} day${r.rows.length === 1 ? '' : 's'} from the picture</b> (${esc(nice(r.rows[0].date))} to ${esc(nice(r.rows[r.rows.length - 1].date))}). Check the names against the picture, then tap Save roster.</div>`
+        + (odd.length ? `<div class="note yellow" style="margin-top:8px"><b>Could not read ${odd.length} day${odd.length === 1 ? '' : 's'}:</b> ${odd.map(x => esc(nice(x))).join(', ')}. Type the name after the date in the box.</div>` : '')
+        + `<a href="${url}" target="_blank" rel="noopener" class="dmo-pic"><img src="${url}" alt="The roster picture"></a>`;
+      toast('Read ' + r.rows.length + ' days. Check, then Save roster.');
+    } catch(x){ fail(x); }
+    finally { b.classList.remove('busy'); b.removeAttribute('aria-disabled'); lab.textContent = was; $('#dm-f').value = ''; }
+  };
+  $('#dm-pic').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#dm-f').click(); } };
   $('#dm-s').onclick = async e => {
     const text = $('#dm-p').value;
     if (!text.trim()) { toast('Paste the roster first', true); return; }
