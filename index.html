@@ -5673,6 +5673,7 @@ function drawDm(d){
 const INC_AUTO = ['DATE','TIME','DM','RANGE','LOCATION','UNIT','RSO','APO','TF','GREETING','REPORTEDBY'];
 const isTimeKey = k => k === 'TIME' || /TIME$/.test(k);
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good Morning' : h < 19 ? 'Good Afternoon' : 'Good Evening'; };
+const incGreetNow = t2 => { const s = t2.value.replace(/^(\s*)Good (Morning|Afternoon|Evening)\b/i, (m, sp) => sp + greeting()); if (s === t2.value) return false; t2.value = s; return true; };   /* greeting follows the time it is sent */
 const incKey = f => f.toUpperCase().replace(/[^A-Z]/g, '');
 const incFields = text => { const out = []; String(text).replace(/\{([^{}\n]{1,40})\}/g, (m, f) => { f = f.trim(); if (f && !out.some(x => incKey(x) === incKey(f))) out.push(f); return m; }); return out; };
 const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + String(d.getMinutes()).padStart(2, '0'); };
@@ -5779,7 +5780,12 @@ function drawIncForm(t){
     } catch(x){ fail(x); busy(e.target, false); }
   };
   $('#inc-ed').onclick = () => drawIncEdit(t);
+  const gfG = fields.find(f => incKey(f) === 'GREETING');
+  const incGreet = () => { if (gfG && /^good (morning|afternoon|evening)$/i.test(String(v[gfG] || '').trim())) setF(gfG, greeting());
+    if (!edited) build(); else { incGreetNow(t2); link.href = WA + encodeURIComponent(t2.value); } };
+  link.onclick = () => incGreet();
   $('#wa-c').onclick = async () => {
+    incGreet();
     let ok = false;
     try { await navigator.clipboard.writeText(t2.value); ok = true; } catch(e) {}
     if (!ok) { t2.focus(); t2.select(); try { ok = document.execCommand('copy'); } catch(e) {} }
@@ -5789,6 +5795,7 @@ function drawIncForm(t){
     const tf = fields.find(f => incKey(f) === 'TIME'), df = fields.find(f => incKey(f) === 'DATE');
     const lf = fields.find(f => incKey(f) === 'RANGE') || fields.find(f => incKey(f) === 'LOCATION');
     if (tf && v[tf] && !okHM(v[tf])) { toast('Time of incident must be 24hrs, e.g. 1430', true); return; }
+    incGreet();
     busy(e.target, true);
     try {
       S.inc = await call('incLog', S.token, { type: t.name, date: (df && v[df]) || S.today, time: (tf && v[tf]) || '', loc: (lf && v[lf]) || '', msg: t2.value });
@@ -5968,7 +5975,7 @@ const INC_G = [
 const igQ = (id, k) => INC_G.find(g => g.id === id).q.find(q => q.k === k);
 function igText(g, a){
   const loc = String(a.loc || '').trim();
-  const L = [(a.gr || greeting()) + ' Sirs, MMRC would like to report an incident, details as follows:', '', igCap(g.title(a)) + ':', '',
+  const L = [greeting() + ' Sirs, MMRC would like to report an incident, details as follows:', '', igCap(g.title(a)) + ':', '',
     '1) When:', (igDate(a.date) || '[date]') + ' at about ' + igF(a.tm, 'time') + 'hrs', '',
     '2) Where:', loc ? (/^mmrc\b/i.test(loc) ? loc : 'MMRC ' + loc) : '[range / location]', '',
     '3) Who:', igWho(a), '', '4) What:'];
@@ -5992,7 +5999,7 @@ function drawIncG(g){
   const secs = g.secs || [['When and where', C.map(q => q.k)], ['About the incident', g.q.map(q => q.k)]];
   const shown = [].concat(...secs.map(x => x[1]));
   g.q.forEach(q => { if (!shown.includes(q.k)) secs[secs.length - 1][1].push(q.k); });
-  const fresh = () => { const o = { date: S.today, tm: nowHM(), gr: greeting() }; QS.forEach(q => { if (o[q.k] == null) o[q.k] = q.v || ''; }); return o; };
+  const fresh = () => { const o = { date: S.today, tm: nowHM() }; QS.forEach(q => { if (o[q.k] == null) o[q.k] = q.v || ''; }); return o; };
   const v = S.incG[g.id] = S.incG[g.id] || fresh();
   const box = q => {
     const val = v[q.k] == null ? '' : v[q.k];
@@ -6045,7 +6052,7 @@ function drawIncG(g){
   sync(); build();
   const dr = wireDraft({ key: 'incg:' + g.id, t: t2, setLink, note: $('#wa-drn'), btn: $('#wa-dr'), fresh: gen,
     vals: () => Object.assign({}, v),
-    onLoad: d => { if (d.vals) Object.keys(d.vals).forEach(k => { v[k] = d.vals[k]; const el = $('#incb [data-ig="' + k + '"]'); if (el) el.value = d.vals[k]; }); sync(); edited = d.text !== gen(); edNote(); },
+    onLoad: d => { if (d.vals) Object.keys(d.vals).forEach(k => { if (k === 'gr') return; v[k] = d.vals[k]; const el = $('#incb [data-ig="' + k + '"]'); if (el) el.value = d.vals[k]; }); sync(); edited = d.text !== gen(); edNote(); },
     onFresh: () => { edited = false; edNote(); } });
   $('#ig-clr').onclick = () => { if (!confirm('Clear all the answers for this incident? A saved draft of it is deleted too.')) return; delete S.incG[g.id]; dr.clear(); drawIncG(g); };
   $('#inc-gc').onclick = async e => {
@@ -6059,7 +6066,10 @@ function drawIncG(g){
       if (fixed != null) { t2.value = fixed; edited = t2.value !== gen(); edNote(); setLink(); toast('Corrections applied to the statement'); }
     } catch(x){ fail(x); busy(e.target, false); }
   };
+  const incGreet = () => { if (!edited) build(); else if (incGreetNow(t2)) setLink(); };
+  link.onclick = () => incGreet();
   $('#wa-c').onclick = async () => {
+    incGreet();
     let ok = false;
     try { await navigator.clipboard.writeText(t2.value); ok = true; } catch(e) {}
     if (!ok) { t2.focus(); t2.select(); try { ok = document.execCommand('copy'); } catch(e) {} }
@@ -6068,6 +6078,7 @@ function drawIncG(g){
   $('#inc-log').onclick = async e => {
     const badT = QS.find(q => q.t === 'tm' && !(q.if && !q.if(v)) && v[q.k] && !okHM(v[q.k]));
     if (badT) { toast(badT.l.replace(' (24hrs)', '') + ' must be 24hrs, e.g. 1430', true); return; }
+    incGreet();
     busy(e.target, true);
     try {
       S.inc = await call('incLog', S.token, { type: g.name, date: v.date || S.today, time: v.tm || '', loc: v.loc || '', msg: t2.value });
