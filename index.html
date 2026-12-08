@@ -253,6 +253,7 @@ textarea{min-height:80px;resize:vertical}
 .linkbtn{background:none;border:0;padding:0;color:var(--steel);font:600 13px var(--body);text-decoration:underline;cursor:pointer}
 .incf textarea{width:100%;min-height:44px;resize:vertical;font:15px/1.4 var(--body);padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .incf .tm{font:600 18px/1.2 ui-monospace,monospace;width:110px;text-align:center}
+.igh{display:flex;justify-content:space-between;align-items:center;gap:8px}.igs{margin:16px 0 8px;font:700 13px/1.2 var(--body);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.igq{margin:0 0 14px;min-width:0}.igq[hidden]{display:none}.igq label.f{margin:0}.igq input{width:100%;box-sizing:border-box;min-width:0;height:48px;min-height:48px;margin:0}.igf .igq input.tm{width:100%}.igg2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;align-items:end}.igo{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.igo .chip{min-height:32px;padding:5px 11px;font-size:14px;line-height:1.2;text-align:left;white-space:normal;max-width:100%}.igtpl{margin-top:-6px}.igrows{margin-top:-4px}.subrow.igr3{grid-template-columns:repeat(3,minmax(0,1fr))}.subrow.igr2{grid-template-columns:repeat(2,minmax(0,1fr))}
 .incf .tm.bad{border-color:#DC2626;background:#FEF2F2}
 .inclog{border:1px solid var(--line);border-left:5px solid var(--flag);border-radius:var(--r-md);background:var(--card);padding:10px 12px;margin-bottom:8px}
 .inclog summary{cursor:pointer;list-style:none}.inclog summary::-webkit-details-marker{display:none}
@@ -5688,13 +5689,26 @@ function incRanges(){ return S.incDay ? S.incDay.ranges.filter(r => r.active) : 
 function drawInc(){
   const d = S.inc, tpls = d.templates;
   S.incVals = S.incVals || {};
-  if (!S.incTab || (S.incTab !== '__log' && S.incTab !== '__new' && !tpls.some(t => t.name === S.incTab))) S.incTab = tpls.length ? tpls[0].name : '__new';
-  const chips = tpls.map(t => [t.name, t.name]).concat([['__new', '+ New template'], ['__log', 'Incident log (' + d.log.length + ')']]);
-  A().innerHTML = `<div class="sub" role="tablist" style="margin-top:-4px">${chips.map(([k, l]) => `<button class="chip${k === '__new' ? ' new' : ''}" data-it="${esc(k)}" aria-pressed="${k === S.incTab}">${esc(l)}</button>`).join('')}</div>
+  const G = INC_G.map(g => ['__g:' + g.id, g.name]);
+  const isTpl = k => k === '__new' || tpls.some(t => t.name === k);
+  if (!S.incTab || !(S.incTab === '__log' || isTpl(S.incTab) || G.some(x => x[0] === S.incTab))) S.incTab = G[0][0];
+  const inTpl = isTpl(S.incTab);
+  const chips = G.concat([['__tpl', 'Other (templates)'], ['__log', 'Incident log (' + d.log.length + ')']]);
+  const tchips = tpls.map(t => [t.name, t.name]).concat([['__new', '+ New template']]);
+  const chip = ([k, l]) => `<button class="chip" data-it="${esc(k)}" aria-pressed="${k === S.incTab || (k === '__tpl' && inTpl)}">${esc(l)}</button>`;
+  A().innerHTML = `<div class="subrows igrows" role="tablist"><div class="subrow igr3">${chips.slice(0, G.length).map(chip).join('')}</div><div class="subrow igr2">${chips.slice(G.length).map(chip).join('')}</div></div>
+    ${inTpl ? `<div class="sub igtpl" role="tablist">${tchips.map(([k, l]) => `<button class="chip${k === '__new' ? ' new' : ''}" data-it="${esc(k)}" aria-pressed="${k === S.incTab}">${esc(l)}</button>`).join('')}</div>` : ''}
     <div id="incb"></div>`;
-  A().querySelectorAll('[data-it]').forEach(b => b.onclick = () => { S.incTab = b.dataset.it; drawInc(); });
+  A().querySelectorAll('[data-it]').forEach(b => b.onclick = () => {
+    let k = b.dataset.it;
+    if (k === '__tpl') k = S.incTplLast && isTpl(S.incTplLast) ? S.incTplLast : (tpls.length ? tpls[0].name : '__new');
+    if (isTpl(k)) S.incTplLast = k;
+    S.incTab = k; drawInc();
+  });
   if (S.incTab === '__log') return drawIncLog();
   if (S.incTab === '__new') return drawIncEdit(null);
+  const g = INC_G.find(x => '__g:' + x.id === S.incTab);
+  if (g) return drawIncG(g);
   drawIncForm(tpls.find(t => t.name === S.incTab));
 }
 function drawIncForm(t){
@@ -5807,6 +5821,197 @@ function drawIncEdit(t){
     try { S.inc = await call('incTplDelete', S.token, t.name); delete S.incVals[t.name]; S.incTab = ''; toast('Template deleted'); drawInc(); } catch(x){ fail(x); }
   };
   if ($('#te-x')) $('#te-x').onclick = () => drawIncForm(t);
+}
+/* ---------- Guided incident reports: questions -> drafted statement ----------
+   Every answer is a text box; the buttons under it only fill the box. A typed answer goes into the statement as written. */
+const igCap = s => { s = String(s || '').trim(); return s ? s[0].toUpperCase() + s.slice(1) : ''; };
+const igSen = s => { s = igCap(s); return !s ? '' : /[.!?]$/.test(s) ? s : s + '.'; };
+const igF = (s, ph) => String(s == null ? '' : s).trim() || '[' + ph + ']';
+const igPick = (q, a) => { const val = String(a[q.k] || '').trim(), m = q.s && Object.keys(q.s).find(o => o.toLowerCase() === val.toLowerCase()); return m ? q.s[m](a) : igSen(val); };
+const igHe = a => /^she$/i.test(String(a.hs || '').trim()) ? 'She' : 'He';
+const INC_G = [
+  { id: 'nd', name: 'Negligent Discharge (ND)', what: 'a Negligent Discharge',
+    q: [
+      { k: 'who', l: 'Firer (rank and name)', ph: 'PTE Tan Wei Ming' },
+      { k: 'nric', l: 'Masked NRIC', ph: 'TXXXX123A' },
+      { k: 'n', l: 'Rounds discharged', v: '1x 5.56mm live round', o: ['1x 5.56mm live round', '2x 5.56mm live rounds', '1x 7.62mm live round', '1x 9mm live round'] },
+      { k: 'dir', l: 'Where did the round go?', v: 'to the ground', o: ['to the ground', 'into the air', 'into the berm', 'towards the target area'] },
+      { k: 'doing', l: 'What was the firer doing?', v: 'lowering his weapon', o: ['lowering his weapon', 'loading his weapon', 'clearing his weapon', 'moving between firing positions'] },
+      { k: 'det', l: 'Who noticed it first?', v: 'MMRC FPSO', o: ['MMRC FPSO', 'MMRC RSO', 'The firer'] },
+      { k: 'cam', l: 'Range camera footage', v: 'Checked', o: ['Checked', 'Not available'],
+        s: { 'Checked': a => 'From the range camera footage, it was ascertained that the ND occurred while the firer was ' + igF(a.doing, 'what the firer was doing') + '.', 'Not available': () => '' } },
+      { k: 'inj', l: 'Anyone hurt?', v: 'No', o: ['No'], ph: 'No, or type who was hurt and how', s: { 'No': () => 'There were no injuries to any personnel.' } },
+      { k: 'res', l: 'Range after the incident', v: 'Resumed after debrief', o: ['Resumed after debrief', 'Stopped for the day'],
+        s: { 'Resumed after debrief': a => 'MMRC conducted a debrief to all firers on weapon safety and weapon handling before live firing resumed' + (okHM(a.rt || '') ? ' at ' + a.rt + 'hrs' : '') + '.', 'Stopped for the day': () => 'Live firing was stopped for the day.' } },
+      { k: 'rt', l: 'Live firing resumed at (24hrs)', t: 'tm', if: a => /^resumed after debrief$/i.test(String(a.res || '').trim()) },
+      { k: 'vr', l: 'Verbal report to TRMC Ops room at (24hrs)', t: 'tm' }
+    ],
+    body: a => {
+      const det = String(a.det || '').trim();
+      const stop = /^the firer$/i.test(det) ? 'The firer reported the ND. MMRC FPSO activated the E-whistle and informed the CSO to stop the range immediately.'
+        : igCap(igF(det, 'who noticed it')) + ' activated the E-whistle and informed the CSO to stop the range immediately.';
+      return { who: igF(a.who, 'rank and name') + ' (' + igF(a.nric, 'masked NRIC') + ') from ' + igF(a.un, 'unit'),
+        what: 'At about ' + igF(a.tm, 'time') + 'hrs, during ' + igF(a.ac, 'activity') + ', ' + igF(a.who, 'rank and name') + ' negligently discharged ' + igF(a.n, 'rounds') + ' ' + igF(a.dir, 'where the round went') + ' while ' + igF(a.doing, 'what the firer was doing') + '.',
+        p: [stop + ' MMRC RSO called for a safety pause to determine if an ND occurred.', igPick(igQ('nd', 'cam'), a), igPick(igQ('nd', 'inj'), a), igPick(igQ('nd', 'res'), a)] };
+    } },
+  { id: 'cas', name: 'Casualty / Injury', what: 'a Casualty',
+    q: [
+      { k: 'who', l: 'Casualty (rank and name)', ph: 'CPL Lim Jun Hao' },
+      { k: 'nric', l: 'Masked NRIC', ph: 'SXXXX456B' },
+      { k: 'hs', l: 'He or she', v: 'He', o: ['He', 'She'] },
+      { k: 'hap', l: 'What happened?', o: ['showed signs of heat injury', 'reported feeling unwell', 'fell and injured his ankle', 'sustained a cut on his hand'], ph: 'Type what happened' },
+      { k: 'con', l: 'Condition', v: 'conscious and alert', o: ['conscious and alert', 'not responsive'] },
+      { k: 'fa', l: 'First aid given by', v: 'the range medic', o: ['the range medic', 'MMRC staff', 'the unit medic'] },
+      { k: 'ev', l: 'Taken to', o: ['Rested on site', 'the unit MO', 'hospital by SCDF ambulance', 'hospital by unit vehicle'], ph: 'Type where, e.g. NTFGH by SCDF ambulance' },
+      { k: 'evt', l: 'Left at (24hrs)', t: 'tm', if: a => !/^rested on site$/i.test(String(a.ev || '').trim()) },
+      { k: 'stop', l: 'Effect on live firing', v: 'Not affected', o: ['Not affected', 'Stopped, then resumed', 'Stopped for the day'],
+        s: { 'Not affected': () => 'Live firing was not affected.', 'Stopped, then resumed': () => 'Live firing was stopped and resumed after the casualty was attended to.', 'Stopped for the day': () => 'Live firing was stopped for the day.' } },
+      { k: 'vr', l: 'Verbal report to TRMC Ops room at (24hrs)', t: 'tm' }
+    ],
+    body: a => {
+      const he = igHe(a), ev = String(a.ev || '').trim();
+      return { who: igF(a.who, 'rank and name') + ' (' + igF(a.nric, 'masked NRIC') + ') from ' + igF(a.un, 'unit'),
+        what: 'At about ' + igF(a.tm, 'time') + 'hrs, during ' + igF(a.ac, 'activity') + ', ' + igF(a.who, 'rank and name') + ' ' + igF(a.hap, 'what happened') + '. ' + he + ' was ' + igF(a.con, 'condition') + '.',
+        p: ['First aid was administered by ' + igF(a.fa, 'who gave first aid') + '.',
+          /^rested on site$/i.test(ev) ? he + ' was rested on site and did not need to be evacuated.' : he + ' was sent to ' + igF(ev, 'where') + (okHM(a.evt || '') ? ' at ' + a.evt + 'hrs' : '') + '.',
+          igPick(igQ('cas', 'stop'), a)] };
+    } },
+  { id: 'conv', name: 'Conveyance Incident', what: 'a Conveyance',
+    q: [
+      { k: 'veh', l: 'Vehicle or conveyance', o: ['the ammo truck', 'a Movexx tug', 'a trolley', 'the unit vehicle'], ph: 'Type the vehicle, e.g. the ammo truck' },
+      { k: 'who', l: 'Driver or operator (rank and name)', ph: 'Mr Tan Ah Kow' },
+      { k: 'nric', l: 'Masked NRIC (leave blank if not needed)', ph: 'TXXXX123A' },
+      { k: 'cargo', l: 'What was being conveyed?', v: 'ammunition', o: ['ammunition', 'personnel', 'range stores', 'nothing (empty)'] },
+      { k: 'route', l: 'From where to where?', ph: 'from CAS to Range 3' },
+      { k: 'hap', l: 'What happened?', o: ['collided with a stationary object', 'skidded on the wet road', 'lost part of its load', 'broke down'], ph: 'Type what happened' },
+      { k: 'dmg', l: 'Damage', v: 'No damage', o: ['No damage'], ph: 'No damage, or type the damage', s: { 'No damage': () => 'There was no damage to the vehicle or property.' } },
+      { k: 'inj', l: 'Anyone hurt?', v: 'No', o: ['No'], ph: 'No, or type who was hurt and how', s: { 'No': () => 'There were no injuries to any personnel.' } },
+      { k: 'amm', l: 'Ammunition', v: 'All ammunition accounted for', o: ['All ammunition accounted for', 'No ammunition involved'], ph: 'or type e.g. 1 box damaged, all rounds accounted for',
+        s: { 'All ammunition accounted for': () => 'All ammunition was checked and accounted for.', 'No ammunition involved': () => '' } },
+      { k: 'act', l: 'Action taken', o: ['The area was cordoned off and the vehicle was recovered', 'The load was re-secured and the conveyance continued', 'A replacement vehicle was used to complete the conveyance'], ph: 'Type what was done' },
+      { k: 'vr', l: 'Verbal report to TRMC Ops room at (24hrs)', t: 'tm' }
+    ],
+    body: a => {
+      const cargo = String(a.cargo || '').trim(), nric = String(a.nric || '').trim();
+      const conv = /^nothing/i.test(cargo) ? 'was travelling' : 'was conveying ' + igF(cargo, 'what was conveyed');
+      const route = String(a.route || '').trim();
+      return { who: igF(a.who, 'rank and name') + (nric ? ' (' + nric + ')' : '') + ' from ' + igF(a.un, 'unit'),
+        what: 'At about ' + igF(a.tm, 'time') + 'hrs, during ' + igF(a.ac, 'activity') + ', ' + igF(a.veh, 'vehicle') + ' driven by ' + igF(a.who, 'rank and name') + ' ' + conv + (route ? ' ' + route : '') + ' when it ' + igF(a.hap, 'what happened') + '.',
+        p: [igPick(igQ('conv', 'dmg'), a), igPick(igQ('conv', 'inj'), a), igPick(igQ('conv', 'amm'), a), igSen(a.act)] };
+    } }
+];
+const igQ = (id, k) => INC_G.find(g => g.id === id).q.find(q => q.k === k);
+function igText(g, a){
+  const b = g.body(a), loc = String(a.loc || '').trim();
+  const L = [(a.gr || greeting()) + ' Sirs, MMRC would like to report ' + g.what + ' incident.', '', 'Details of the incident are as follows:', '',
+    '1) When:', (a.date ? incDate(a.date) : '[date]') + ', at about ' + igF(a.tm, 'time') + 'hrs', '',
+    '2) Where:', loc ? (/^mmrc\b/i.test(loc) ? loc : 'MMRC ' + loc) : '[range / location]', '',
+    '3) Who:', b.who, '', '4) What:', b.what];
+  b.p.filter(Boolean).forEach(x => L.push('', x));
+  L.push('', 'The verbal report to TRMC Ops room was made at ' + igF(a.vr, 'time') + 'hrs.');
+  return L.join('\n');
+}
+function drawIncG(g){
+  S.incG = S.incG || {};
+  const rg = incRanges();
+  const uniq = xs => xs.filter((x, i) => x && xs.indexOf(x) === i);
+  const C = [
+    { k: 'date', l: 'Date', t: 'date' },
+    { k: 'tm', l: 'Time (24hrs)', t: 'tm' },
+    { k: 'loc', l: 'Range / Location', o: uniq(rg.map(r => r.range).concat(['CAS'])), ph: 'Type the range or place' },
+    { k: 'un', l: 'Unit', o: uniq(rg.map(r => r.unit)), ph: 'Type the unit' },
+    { k: 'ac', l: 'Activity', o: uniq(rg.map(r => r.tf)), ph: 'e.g. IWQ Stage 2 Practice 3' }
+  ];
+  const QS = C.concat(g.q);
+  const fresh = () => { const o = { date: S.today, tm: nowHM(), gr: greeting() }; QS.forEach(q => { if (o[q.k] == null) o[q.k] = q.v || ''; }); return o; };
+  const v = S.incG[g.id] = S.incG[g.id] || fresh();
+  const box = q => {
+    const val = v[q.k] == null ? '' : v[q.k];
+    const inp = q.t === 'date' ? `<input type="date" data-ig="${q.k}" value="${esc(val)}">`
+      : q.t === 'tm' ? `<input type="text" class="tm" data-ig="${q.k}" inputmode="numeric" maxlength="4" placeholder="XXXX" value="${esc(val)}" autocomplete="off">`
+      : `<input type="text" data-ig="${q.k}" placeholder="${esc(q.ph || 'Type here')}" value="${esc(val)}" autocomplete="off">`;
+    return `<div class="igq" data-igq="${q.k}"><label class="f"><span>${esc(q.l)}</span>${inp}</label>${q.o && q.o.length ? `<div class="igo">${q.o.map(o => `<button type="button" class="chip" data-igk="${q.k}" data-igv="${esc(o)}" aria-pressed="false">${esc(o)}</button>`).join('')}</div>` : ''}</div>`;
+  };
+  $('#incb').innerHTML = `<div class="sec incf igf">
+      <div class="igh"><h3 style="margin:0">${esc(g.name)}</h3><button class="btn ghost ib" id="ig-clr">Clear</button></div>
+      <p class="small muted" style="margin:4px 0 12px">Answer in the boxes. The buttons under a box only fill it in; type your own words if none fit. The statement below is written from your answers.</p>
+      <h4 class="igs">When and where</h4>
+      <div class="igg igg2">${C.slice(0, 2).map(box).join('')}</div>
+      ${C.slice(2).map(box).join('')}
+      <h4 class="igs">About the incident</h4>
+      ${g.q.map(box).join('')}
+    </div>
+    <h3>Statement</h3>
+    <div id="wa-drn"></div><div id="inc-edn"></div>
+    <textarea id="wa-t" style="width:100%;min-height:300px;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace"></textarea>
+    <button class="btn ghost block" id="inc-gc" style="margin-top:8px">Check grammar and wording</button>
+    <div class="acts" style="display:flex;gap:8px;margin-top:8px"><button class="btn ghost" id="wa-c">Copy</button>
+      <a class="btn go" id="wa-o" target="_blank" rel="noopener" style="text-decoration:none">Open in WhatsApp</a></div>
+    <button class="btn ghost block" id="wa-dr" style="margin-top:10px">Save draft (send later)</button>
+    <button class="btn block" id="inc-log" style="margin-top:10px">Mark as sent and save to log</button>
+    <p class="small muted">Words in [square brackets] still need an answer. You can edit the statement above before sending.</p>`;
+  const t2 = $('#wa-t'), link = $('#wa-o');
+  const WA = 'https:' + String.fromCharCode(47, 47) + 'wa.me/?text=';
+  let edited = false;
+  const gen = () => igText(g, v);
+  const edNote = () => { const n = $('#inc-edn'); if (!n) return; n.innerHTML = edited ? '<div class="note small" style="margin:0 0 8px">You changed the statement yourself, so your answers above no longer update it. <button type="button" class="lnk" style="padding:0" id="inc-rb">Rebuild from the answers</button></div>' : '';
+    const rb = $('#inc-rb'); if (rb) rb.onclick = () => { if (!confirm('Replace the statement with one built from the answers? Your own changes to the text are lost.')) return; edited = false; edNote(); build(); }; };
+  const setLink = () => { link.href = WA + encodeURIComponent(t2.value); };
+  const build = () => { if (!edited) t2.value = gen(); setLink(); };
+  const sync = () => {                                    /* show or hide follow-up questions, mark the picked button */
+    QS.forEach(q => { const el = $('#incb [data-igq="' + q.k + '"]'); if (el) el.hidden = !!(q.if && !q.if(v)); });
+    $('#incb').querySelectorAll('[data-igk]').forEach(b => b.setAttribute('aria-pressed', String(String(v[b.dataset.igk] || '').trim().toLowerCase() === b.dataset.igv.toLowerCase())));
+  };
+  const setV = (k, val) => { v[k] = val; const el = $('#incb [data-ig="' + k + '"]'); if (el && el.value !== val) el.value = val; };
+  const fromRange = val => { const r = rg.find(x => x.range.toUpperCase() === String(val).trim().toUpperCase()); if (r) { if (r.unit) setV('un', r.unit); if (r.tf) setV('ac', r.tf); } };
+  $('#incb').querySelectorAll('[data-ig]').forEach(el => el.oninput = () => {
+    const k = el.dataset.ig, q = QS.find(x => x.k === k);
+    if (q && q.t === 'tm') { el.value = el.value.replace(/[^0-9]/g, '').slice(0, 4); el.classList.toggle('bad', el.value.length === 4 && !okHM(el.value)); }
+    v[k] = el.value;
+    if (k === 'loc') fromRange(el.value);
+    sync(); build();
+  });
+  $('#incb').querySelectorAll('[data-igk]').forEach(b => b.onclick = () => {
+    const k = b.dataset.igk; setV(k, b.dataset.igv);
+    if (k === 'loc') fromRange(b.dataset.igv);
+    sync(); build();
+  });
+  t2.oninput = () => { edited = t2.value !== gen(); edNote(); setLink(); };
+  sync(); build();
+  const dr = wireDraft({ key: 'incg:' + g.id, t: t2, setLink, note: $('#wa-drn'), btn: $('#wa-dr'), fresh: gen,
+    vals: () => Object.assign({}, v),
+    onLoad: d => { if (d.vals) Object.keys(d.vals).forEach(k => { v[k] = d.vals[k]; const el = $('#incb [data-ig="' + k + '"]'); if (el) el.value = d.vals[k]; }); sync(); edited = d.text !== gen(); edNote(); },
+    onFresh: () => { edited = false; edNote(); } });
+  $('#ig-clr').onclick = () => { if (!confirm('Clear all the answers for this incident? A saved draft of it is deleted too.')) return; delete S.incG[g.id]; dr.clear(); drawIncG(g); };
+  $('#inc-gc').onclick = async e => {
+    busy(e.target, true);
+    try {
+      const tidy = tidySpacing(t2.value);
+      const r = await call('incCheck', S.token, tidy.text);
+      busy(e.target, false);
+      r.tidied = tidy.n;
+      const fixed = await grammarReview(tidy.text, r);
+      if (fixed != null) { t2.value = fixed; edited = t2.value !== gen(); edNote(); setLink(); toast('Corrections applied to the statement'); }
+    } catch(x){ fail(x); busy(e.target, false); }
+  };
+  $('#wa-c').onclick = async () => {
+    let ok = false;
+    try { await navigator.clipboard.writeText(t2.value); ok = true; } catch(e) {}
+    if (!ok) { t2.focus(); t2.select(); try { ok = document.execCommand('copy'); } catch(e) {} }
+    toast(ok ? 'Copied. Paste it into your WhatsApp group.' : 'Select the text and copy it manually.', !ok);
+  };
+  $('#inc-log').onclick = async e => {
+    const badT = QS.find(q => q.t === 'tm' && !(q.if && !q.if(v)) && v[q.k] && !okHM(v[q.k]));
+    if (badT) { toast(badT.l.replace(' (24hrs)', '') + ' must be 24hrs, e.g. 1430', true); return; }
+    busy(e.target, true);
+    try {
+      S.inc = await call('incLog', S.token, { type: g.name, date: v.date || S.today, time: v.tm || '', loc: v.loc || '', msg: t2.value });
+      delete S.incG[g.id];
+      dr.clear();
+      toast('Saved to the incident log');
+      drawInc();
+    } catch(x){ fail(x); busy(e.target, false); }
+  };
 }
 function drawIncLog(){
   const log = S.inc.log;
