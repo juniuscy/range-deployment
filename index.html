@@ -5834,6 +5834,11 @@ const REPORTS = [
   { id:'wk-cert', win:['17:00','23:59'], label:'Good Day', title:'Prepare Weekly Ammo Cert 4 x SEAL', grp:'', task:true, weekly:true }
 ];
 /* DM reports: only for today's Duty Manager. The last check of each has a time (24hrs). */
+/* times taken from the DM checklist report (DM Report form rows) once the DM has keyed them in there:
+   End Range 4) All Units left MMRC at (row 35); Ammo Status: Small Door (row 38 Closing of CAS), Big Door (row 27 CAS Big Door Closing) */
+const DM_FORM_TIME = { 'dm-end': { t: 35 }, 'dm-ammo': { s: 38, b: 27 } };
+const dmFormTime = (st, row) => { const v = st && st.dmform && st.dmform.t && st.dmform.t[row]; return v ? String(v).replace(/\D/g, '').slice(0, 4) : ''; };
+const dmFormNote = (got, none) => `<div class="note small dmff" style="margin:0 0 8px">${got.length ? 'Time' + (got.length > 1 ? 's' : '') + ' from your DM checklist report: ' + got.map(esc).join(', ') + '.' : esc(none)}</div>`;
 const DM_CHECKS = {
   'dm-start': ['Medical Support', 'Ammo status', 'Range Deployment', 'Range systems & Infrastructure', 'In Pro completed at'],
   'dm-end': ['All range completed', 'All ammo accounted', 'All troops out pro without issues', 'All Units left MMRC at']
@@ -5895,6 +5900,8 @@ function openDmReport(r, st, redraw){
   const L = DM_CHECKS[r.id];
   const saved = (st.dmchk || {})[r.id];
   const chk = { c: L.map((x, i) => !!(saved && saved.c[i])), t: (saved && saved.t) || '', x: r.id === 'dm-end' ? ((saved && saved.x) || []).map(e => Object.assign({}, e)) : null };
+  const fRow = (DM_FORM_TIME[r.id] || {}).t, fT = fRow ? dmFormTime(st, fRow) : '', fNew = !!fT && (fT !== chk.t || !chk.c[L.length - 1]);
+  if (fT) { chk.t = fT; chk.c[L.length - 1] = true; }      // 4) All Units left MMRC at: the time in the DM checklist report
   const bg = document.createElement('div');
   bg.className = 'sheet-bg';
   bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">
@@ -5904,6 +5911,7 @@ function openDmReport(r, st, redraw){
       return `<label class="dmc${chk.c[i] ? ' on' : ''}" data-i="${i}"><input type="checkbox" ${chk.c[i] ? 'checked' : ''} data-ci="${i}"><span>${i + 1}) ${esc(x)}${last ? ` <input type="text" id="dm-time" inputmode="numeric" maxlength="4" placeholder="XXXX" value="${esc(chk.t)}" aria-label="Time, 24hrs"> hrs` : ''}</span></label>`; }).join('')}</div>
     ${r.id === 'dm-end' ? '<div id="dm-ext"></div>' : ''}
     <div class="small muted" id="dm-sv" style="margin:4px 0 8px">${saved ? 'Last saved ' + esc(saved.at) + ' by ' + esc(saved.by) : 'Not saved yet'}</div>
+    ${fRow ? dmFormNote(fT ? [L[L.length - 1].replace(/ at$/, '') + ' ' + fT + 'hrs'] : [], 'The time fills in by itself once you key in "' + L[L.length - 1].replace(/^All Units left MMRC at$/, 'All units left MMRC') + '" in the DM checklist report.') : ''}
     <div id="wa-drn"></div><div id="dm-ed"></div>
     <textarea id="wa-t" style="min-height:220px;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace"></textarea>
     <div class="acts"><button class="btn ghost" id="wa-x">Close</button><button class="btn ghost" id="wa-c">Copy</button>
@@ -5943,6 +5951,7 @@ function openDmReport(r, st, redraw){
   };
   t.oninput = () => { edited = t.value !== gen(); edNote(); setLink(); };
   render();
+  if (fNew) save();                                  // keep the time from the DM checklist report
   // extension ranges today: Reason, Total Strength, Last Shot and Outpro for each, added at the bottom of the message
   if (r.id === 'dm-end') repDay(S.today).then(day => {
     const box = $('#dm-ext', bg); if (!box || !day) return;
@@ -6002,6 +6011,9 @@ function openAmmoReport(r, st, redraw){
   const saved = (st.dmchk || {})[r.id];
   const st0 = saved && saved.t && typeof saved.t === 'object' ? saved.t : {};
   const chk = { c: [0, 1, 2].map(i => !!(saved && saved.c[i])), t: { s: st0.s || '', b: st0.b || '' } };
+  const fGot = []; let fNew = false;                 // door times from the DM checklist report
+  [['s', 0, 'Small Door'], ['b', 1, 'Big Door']].forEach(([k, i, nm]) => { const v = dmFormTime(st, DM_FORM_TIME['dm-ammo'][k]);
+    if (v) { if (v !== chk.t[k] || !chk.c[i]) fNew = true; chk.t[k] = v; chk.c[i] = true; fGot.push(nm + ' ' + v + 'hrs'); } });
   let photo = null;
   const bg = document.createElement('div');
   bg.className = 'sheet-bg';
@@ -6011,6 +6023,7 @@ function openAmmoReport(r, st, redraw){
     <div class="src">Send to: <b>${esc(r.grp)}</b>. Tick the door(s) opened today with the time locked, and/or sealed. Ticks are saved as you go.</div>
     <div class="dmchk">${row(0, 'Small Door Closed and Locked', 's')}${row(1, 'Big Door Closed and Locked', 'b')}${row(2, 'Both Big and Small Door are Sealed', '')}</div>
     <div class="small muted" id="dm-sv" style="margin:4px 0 8px">${saved ? 'Last saved ' + esc(saved.at) + ' by ' + esc(saved.by) : 'Not saved yet'}</div>
+    ${dmFormNote(fGot, 'The door times fill in by themselves once you key in "Closing of CAS" (Small Door) and "CAS Big Door: Closing" (Big Door) in the DM checklist report.')}
     <label class="f"><span>Photo (needed)</span><input type="file" id="am-ph" accept="image/*"></label>
     <img id="am-pv" alt="" style="display:none;max-width:100%;max-height:220px;border-radius:10px;margin:-4px 0 10px;border:1px solid var(--line)">
     <div id="wa-drn"></div><div id="dm-ed"></div>
@@ -6056,6 +6069,7 @@ function openAmmoReport(r, st, redraw){
     if (photo) { pv.src = URL.createObjectURL(photo); pv.style.display = 'block'; } else pv.style.display = 'none'; };
   t.oninput = () => { edited = t.value !== gen(); edNote(); setLink(); };
   render();
+  if (fNew) save();                                  // keep the door times from the DM checklist report
   const copy = async () => { let ok = false;
     try { await navigator.clipboard.writeText(t.value); ok = true; } catch(e) {}
     if (!ok) { t.focus(); t.select(); try { ok = document.execCommand('copy'); } catch(e) {} }
@@ -9602,7 +9616,8 @@ const MOCK = (() => {
     dmFormGet: (t, d) => ({ date:d, dm:(mDm[d] || S.me.name).toUpperCase(), layout: MOCK_DMF, data: mDmf[d] ? JSON.parse(JSON.stringify(mDmf[d])) : {}, url: (mDmf[d] || {}).url || '' }),
     dmFormSave: (t, d, f) => { mDmf[d] = Object.assign(JSON.parse(JSON.stringify(f)), { url:'https:' + String.fromCharCode(47, 47) + 'docs.google.com/spreadsheets/d/preview/edit', savedAt:'15:30', by:S.me.name });
       const items = [].concat(...MOCK_DMF.sections.map(x => x.items)), filled = items.filter(x => (f.items[x.r] || {}).t).length;
-      mRep.dmform = { filled, total: items.length, url: mDmf[d].url, savedAt:'15:30', by:S.me.name }; return { url: mDmf[d].url, savedAt:'15:30', summary: mRep.dmform }; },
+      const tt = {}; items.forEach(x => { const v = (f.items[x.r] || {}).t; if (v) tt[x.r] = String(v).replace(/\D/g, '').slice(0, 4); });
+      mRep.dmform = { filled, total: items.length, url: mDmf[d].url, savedAt:'15:30', by:S.me.name, t: tt }; return { url: mDmf[d].url, savedAt:'15:30', summary: mRep.dmform }; },
     getStrength: () => { const a = mockAtt(today), now = /strnow=(\d{4})/.test(location.search) ? RegExp.$1.slice(0, 2) + ':' + RegExp.$1.slice(2) : '09:30';
       const day = (getWk(mondayOf(today)).days || [])[dowIdx(today)], wkend = dowIdx(today) >= 5;
       return { date:today, now, wkend, lateAfter:a.lateAfter, rows: a.rows.map(r => {
