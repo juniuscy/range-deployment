@@ -253,7 +253,7 @@ textarea{min-height:80px;resize:vertical}
 .linkbtn{background:none;border:0;padding:0;color:var(--steel);font:600 13px var(--body);text-decoration:underline;cursor:pointer}
 .incf textarea{width:100%;min-height:44px;resize:vertical;font:15px/1.4 var(--body);padding:8px 10px;border:1px solid var(--line);border-radius:8px}
 .incf .tm{font:600 18px/1.2 ui-monospace,monospace;width:110px;text-align:center}
-.igh{display:flex;justify-content:space-between;align-items:center;gap:8px}.igs{margin:16px 0 8px;font:700 13px/1.2 var(--body);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.igq{margin:0 0 14px;min-width:0}.igq[hidden]{display:none}.igq label.f{margin:0}.igq input{width:100%;box-sizing:border-box;min-width:0;height:48px;min-height:48px;margin:0}.igf .igq input.tm{width:100%}.igg2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;align-items:end}.igo{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.igo .chip{min-height:32px;padding:5px 11px;font-size:14px;line-height:1.2;text-align:left;white-space:normal;max-width:100%}.igtpl{margin-top:-6px}.igrows{margin-top:-4px}.subrow.igr3{grid-template-columns:repeat(3,minmax(0,1fr))}.subrow.igr2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.igh{display:flex;justify-content:space-between;align-items:center;gap:8px}.igs{margin:16px 0 8px;font:700 13px/1.2 var(--body);text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}.igq{margin:0 0 14px;min-width:0}.igq[hidden]{display:none}.igq label.f{margin:0}.igq input{width:100%;box-sizing:border-box;min-width:0;height:48px;min-height:48px;margin:0}.igf .igq input.tm{width:100%}.igg2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px;align-items:end}.igo{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.igo .chip{min-height:32px;padding:5px 11px;font-size:14px;line-height:1.2;text-align:left;white-space:normal;max-width:100%}.igtpl{margin-top:-6px}.igrows{margin-top:-4px}.subrow.igr3{grid-template-columns:repeat(3,minmax(0,1fr))}.subrow.igr2{grid-template-columns:minmax(0,1fr)}
 .incf .tm.bad{border-color:#DC2626;background:#FEF2F2}
 .inclog{border:1px solid var(--line);border-left:5px solid var(--flag);border-radius:var(--r-md);background:var(--card);padding:10px 12px;margin-bottom:8px}
 .inclog summary{cursor:pointer;list-style:none}.inclog summary::-webkit-details-marker{display:none}
@@ -5696,7 +5696,7 @@ function drawInc(){
   const chips = G.concat([['__tpl', 'Other (templates)'], ['__log', 'Incident log (' + d.log.length + ')']]);
   const tchips = tpls.map(t => [t.name, t.name]).concat([['__new', '+ New template']]);
   const chip = ([k, l]) => `<button class="chip" data-it="${esc(k)}" aria-pressed="${k === S.incTab || (k === '__tpl' && inTpl)}">${esc(l)}</button>`;
-  A().innerHTML = `<div class="subrows igrows" role="tablist"><div class="subrow igr3">${chips.slice(0, G.length).map(chip).join('')}</div><div class="subrow igr2">${chips.slice(G.length).map(chip).join('')}</div></div>
+  A().innerHTML = `<div class="subrows igrows" role="tablist"><div class="subrow igr3" style="grid-template-columns:repeat(${(G.length + 1) % 3 ? 2 : 3},minmax(0,1fr))">${chips.slice(0, G.length + 1).map(chip).join('')}</div><div class="subrow igr2">${chips.slice(G.length + 1).map(chip).join('')}</div></div>
     ${inTpl ? `<div class="sub igtpl" role="tablist">${tchips.map(([k, l]) => `<button class="chip${k === '__new' ? ' new' : ''}" data-it="${esc(k)}" aria-pressed="${k === S.incTab}">${esc(l)}</button>`).join('')}</div>` : ''}
     <div id="incb"></div>`;
   A().querySelectorAll('[data-it]').forEach(b => b.onclick = () => {
@@ -5823,92 +5823,157 @@ function drawIncEdit(t){
   if ($('#te-x')) $('#te-x').onclick = () => drawIncForm(t);
 }
 /* ---------- Guided incident reports: questions -> drafted statement ----------
-   Every answer is a text box; the buttons under it only fill the box. A typed answer goes into the statement as written. */
+   Every answer is a text box; the buttons under it only fill the box. A typed answer goes into the statement as written.
+   Nothing is assumed: a sentence only appears once its question is answered; what is still needed shows in [square brackets]. */
 const igCap = s => { s = String(s || '').trim(); return s ? s[0].toUpperCase() + s.slice(1) : ''; };
 const igSen = s => { s = igCap(s); return !s ? '' : /[.!?]$/.test(s) ? s : s + '.'; };
 const igF = (s, ph) => String(s == null ? '' : s).trim() || '[' + ph + ']';
 const igPick = (q, a) => { const val = String(a[q.k] || '').trim(), m = q.s && Object.keys(q.s).find(o => o.toLowerCase() === val.toLowerCase()); return m ? q.s[m](a) : igSen(val); };
 const igHe = a => /^she$/i.test(String(a.hs || '').trim()) ? 'She' : 'He';
+const igPro = (a, s) => !/^she$/i.test(String(a.hs || '').trim()) ? String(s || '') : String(s || '').replace(/\bhimself\b/g, 'herself').replace(/\bhis\b/g, 'her').replace(/\bhim\b/g, 'her').replace(/\bhe\b/g, 'she').replace(/\bHe\b/g, 'She').replace(/\bHis\b/g, 'Her');
+const igOpt = (pre, s, post) => String(s || '').trim() ? pre + String(s).trim() + (post || '') : '';
+const igDuring = a => igOpt('During ', a.ac, ', ');
+const igDate = ds => { if (!ds) return ''; const d = pd(ds); return d.getDate() + ' ' + MON_ATT[d.getMonth()] + ' ' + d.getFullYear(); };
+const igDateS = ds => { if (!ds) return ''; const d = pd(ds); return d.getDate() + ' ' + MON_ATT[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2) + ' (' + ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] + ')'; };
+const igLead = a => { const ac = String(a.ac || '').trim(), loc = String(a.loc || '').trim();
+  return ac ? [igF(a.who, 'rank and name') + ' was participating in ' + ac + (loc ? ' in ' + loc : '') + '.', 'At about ' + igF(a.tm, 'time') + 'hrs, ' + igHe(a).toLowerCase()]
+    : ['', 'At about ' + igF(a.tm, 'time') + 'hrs, ' + igF(a.who, 'rank and name')]; };
+const igWhat = a => { const L = igLead(a); return [(L[0] ? L[0] + ' ' : '') + L[1] + ' ' + igPro(a, igF(a.hap, 'what happened')) + '.' + igOpt(' ' + igHe(a) + ' had ', igPro(a, a.sym), '.') + igOpt(' ' + igHe(a) + ' was ', igPro(a, a.con), '.')]; };
+const igWho = a => igF(a.who, 'rank and name') + ' (' + igF(a.nric, 'masked NRIC') + ') ' + igF(a.un, 'unit');
 const INC_G = [
-  { id: 'nd', name: 'Negligent Discharge (ND)', what: 'a Negligent Discharge',
+  { id: 'nd', name: 'Negligent Discharge (ND)',
+    secs: [['When and where', ['date', 'tm', 'loc', 'ac']], ['The firer', ['who', 'nric', 'un', 'n', 'dir', 'doing']], ['What was done', ['det', 'cam', 'inj', 'res', 'rt', 'vr']]],
     q: [
       { k: 'who', l: 'Firer (rank and name)', ph: 'PTE Tan Wei Ming' },
       { k: 'nric', l: 'Masked NRIC', ph: 'TXXXX123A' },
-      { k: 'n', l: 'Rounds discharged', v: '1x 5.56mm live round', o: ['1x 5.56mm live round', '2x 5.56mm live rounds', '1x 7.62mm live round', '1x 9mm live round'] },
-      { k: 'dir', l: 'Where did the round go?', v: 'to the ground', o: ['to the ground', 'into the air', 'into the berm', 'towards the target area'] },
-      { k: 'doing', l: 'What was the firer doing?', v: 'lowering his weapon', o: ['lowering his weapon', 'loading his weapon', 'clearing his weapon', 'moving between firing positions'] },
-      { k: 'det', l: 'Who noticed it first?', v: 'MMRC FPSO', o: ['MMRC FPSO', 'MMRC RSO', 'The firer'] },
-      { k: 'cam', l: 'Range camera footage', v: 'Checked', o: ['Checked', 'Not available'],
-        s: { 'Checked': a => 'From the range camera footage, it was ascertained that the ND occurred while the firer was ' + igF(a.doing, 'what the firer was doing') + '.', 'Not available': () => '' } },
-      { k: 'inj', l: 'Anyone hurt?', v: 'No', o: ['No'], ph: 'No, or type who was hurt and how', s: { 'No': () => 'There were no injuries to any personnel.' } },
-      { k: 'res', l: 'Range after the incident', v: 'Resumed after debrief', o: ['Resumed after debrief', 'Stopped for the day'],
-        s: { 'Resumed after debrief': a => 'MMRC conducted a debrief to all firers on weapon safety and weapon handling before live firing resumed' + (okHM(a.rt || '') ? ' at ' + a.rt + 'hrs' : '') + '.', 'Stopped for the day': () => 'Live firing was stopped for the day.' } },
+      { k: 'n', l: 'Rounds discharged', o: ['1 x 5.56mm live round', '2 x 5.56mm live rounds', '1 x 7.62mm live round', '1 x 9mm live round'], ph: 'Type, e.g. 1 x 5.56mm live round' },
+      { k: 'dir', l: 'Where did the round go?', o: ['to the ground', 'into the air', 'into the berm', 'towards the target area'], ph: 'Type where it went' },
+      { k: 'doing', l: 'What was the firer doing at the time?', o: ['lowering his weapon', 'loading his weapon', 'clearing his weapon', 'moving between firing positions'], ph: 'Type what he was doing' },
+      { k: 'det', l: 'Who noticed it first?', o: ['MMRC FPSO', 'MMRC RSO', 'The firer'], ph: 'Type who' },
+      { k: 'cam', l: 'Range camera footage', o: ['ND seen on the footage', 'No footage of it'], ph: 'Leave blank if not checked',
+        s: { 'ND seen on the footage': () => 'From the range camera footage, it was ascertained that an ND had occurred.', 'No footage of it': () => '' } },
+      { k: 'inj', l: 'Anyone hurt?', o: ['No one was hurt'], ph: 'Or type who was hurt and how', s: { 'No one was hurt': () => 'There were no injuries to any personnel.' } },
+      { k: 'res', l: 'Range after the incident', o: ['Resumed after debrief', 'Stopped for the day'], ph: 'Type what happened to the range',
+        s: { 'Resumed after debrief': a => 'MMRC conducted a debrief to all firers on weapon safety and weapon handling, and live firing resumed at ' + igF(a.rt, 'time') + 'hrs.', 'Stopped for the day': () => 'Live firing was stopped for the day.' } },
       { k: 'rt', l: 'Live firing resumed at (24hrs)', t: 'tm', if: a => /^resumed after debrief$/i.test(String(a.res || '').trim()) },
-      { k: 'vr', l: 'Verbal report to TRMC Ops room at (24hrs)', t: 'tm' }
+      { k: 'vr', l: 'Verbal report to TRMC Ops Room at (24hrs)', t: 'tm' }
     ],
+    title: a => 'Negligent Discharge of ' + igF(a.n, 'rounds discharged') + igOpt(' during ', a.ac),
     body: a => {
       const det = String(a.det || '').trim();
       const stop = /^the firer$/i.test(det) ? 'The firer reported the ND. MMRC FPSO activated the E-whistle and informed the CSO to stop the range immediately.'
         : igCap(igF(det, 'who noticed it')) + ' activated the E-whistle and informed the CSO to stop the range immediately.';
-      return { who: igF(a.who, 'rank and name') + ' (' + igF(a.nric, 'masked NRIC') + ') from ' + igF(a.un, 'unit'),
-        what: 'At about ' + igF(a.tm, 'time') + 'hrs, during ' + igF(a.ac, 'activity') + ', ' + igF(a.who, 'rank and name') + ' negligently discharged ' + igF(a.n, 'rounds') + ' ' + igF(a.dir, 'where the round went') + ' while ' + igF(a.doing, 'what the firer was doing') + '.',
-        p: [stop + ' MMRC RSO called for a safety pause to determine if an ND occurred.', igPick(igQ('nd', 'cam'), a), igPick(igQ('nd', 'inj'), a), igPick(igQ('nd', 'res'), a)] };
+      return [igDuring(a) + igF(a.who, 'rank and name') + ' negligently discharged ' + igF(a.n, 'rounds discharged') + igOpt(' ', a.dir) + igOpt(' while ', a.doing) + '.',
+        stop + ' MMRC RSO called for a safety pause to determine if an ND occurred.', igPick(igQ('nd', 'cam'), a), igPick(igQ('nd', 'inj'), a), igPick(igQ('nd', 'res'), a)];
     } },
-  { id: 'cas', name: 'Casualty / Injury', what: 'a Casualty',
+  { id: 'cas', name: 'Casualty / Injury',
+    secs: [['The casualty', ['who', 'nric', 'hs', 'un', 'hap', 'sym', 'con']], ['When and where', ['date', 'tm', 'loc', 'ac']], ['What was done', ['fa', 'ev', 'evt', 'stop', 'vr']]],
     q: [
       { k: 'who', l: 'Casualty (rank and name)', ph: 'CPL Lim Jun Hao' },
       { k: 'nric', l: 'Masked NRIC', ph: 'SXXXX456B' },
       { k: 'hs', l: 'He or she', v: 'He', o: ['He', 'She'] },
-      { k: 'hap', l: 'What happened?', o: ['showed signs of heat injury', 'reported feeling unwell', 'fell and injured his ankle', 'sustained a cut on his hand'], ph: 'Type what happened' },
-      { k: 'con', l: 'Condition', v: 'conscious and alert', o: ['conscious and alert', 'not responsive'] },
-      { k: 'fa', l: 'First aid given by', v: 'the range medic', o: ['the range medic', 'MMRC staff', 'the unit medic'] },
-      { k: 'ev', l: 'Taken to', o: ['Rested on site', 'the unit MO', 'hospital by SCDF ambulance', 'hospital by unit vehicle'], ph: 'Type where, e.g. NTFGH by SCDF ambulance' },
-      { k: 'evt', l: 'Left at (24hrs)', t: 'tm', if: a => !/^rested on site$/i.test(String(a.ev || '').trim()) },
-      { k: 'stop', l: 'Effect on live firing', v: 'Not affected', o: ['Not affected', 'Stopped, then resumed', 'Stopped for the day'],
+      { k: 'hap', l: 'What happened?', o: ['complained of feeling unwell', 'showed signs of heat injury', 'fell and injured his ankle', 'cut his hand'], ph: 'Type what happened' },
+      { k: 'sym', l: 'Symptoms or injury details (optional)', ph: 'e.g. dizziness and vomiting' },
+      { k: 'con', l: 'Condition when attended to', o: ['conscious and alert', 'drowsy but responsive', 'not responsive'], ph: 'Type the condition' },
+      { k: 'fa', l: 'Who attended to the casualty?', o: ['MMRC Range Supervising Officer brought him to the FAP', 'the range medic attended to him on site', 'the unit medic attended to him on site'], ph: 'Type who and what they did' },
+      { k: 'ev', l: 'Where was the casualty taken?', o: ['Rested on site', 'the unit MO', 'hospital by SCDF ambulance', 'hospital by unit vehicle'], ph: 'Type where, e.g. NTFGH by SCDF ambulance' },
+      { k: 'evt', l: 'Left at (24hrs)', t: 'tm', if: a => String(a.ev || '').trim() && !/^rested on site$/i.test(String(a.ev).trim()) },
+      { k: 'stop', l: 'Effect on live firing', o: ['Not affected', 'Stopped, then resumed', 'Stopped for the day'], ph: 'Type what happened to the range',
         s: { 'Not affected': () => 'Live firing was not affected.', 'Stopped, then resumed': () => 'Live firing was stopped and resumed after the casualty was attended to.', 'Stopped for the day': () => 'Live firing was stopped for the day.' } },
-      { k: 'vr', l: 'Verbal report to TRMC Ops room at (24hrs)', t: 'tm' }
+      { k: 'vr', l: 'Verbal report to TRMC Ops Room at (24hrs)', t: 'tm' }
     ],
+    title: a => 'Casualty' + igOpt(' during ', a.ac),
     body: a => {
       const he = igHe(a), ev = String(a.ev || '').trim();
-      return { who: igF(a.who, 'rank and name') + ' (' + igF(a.nric, 'masked NRIC') + ') from ' + igF(a.un, 'unit'),
-        what: 'At about ' + igF(a.tm, 'time') + 'hrs, during ' + igF(a.ac, 'activity') + ', ' + igF(a.who, 'rank and name') + ' ' + igF(a.hap, 'what happened') + '. ' + he + ' was ' + igF(a.con, 'condition') + '.',
-        p: ['First aid was administered by ' + igF(a.fa, 'who gave first aid') + '.',
-          /^rested on site$/i.test(ev) ? he + ' was rested on site and did not need to be evacuated.' : he + ' was sent to ' + igF(ev, 'where') + (okHM(a.evt || '') ? ' at ' + a.evt + 'hrs' : '') + '.',
-          igPick(igQ('cas', 'stop'), a)] };
+      return igWhat(a).concat([igSen(igPro(a, a.fa)),
+        /^rested on site$/i.test(ev) ? he + ' was rested on site and did not need to be evacuated.' : he + ' was sent to ' + igF(ev, 'where the casualty was taken') + (okHM(a.evt || '') ? ' at ' + a.evt + 'hrs' : '') + '.',
+        igPick(igQ('cas', 'stop'), a)]);
     } },
-  { id: 'conv', name: 'Conveyance Incident', what: 'a Conveyance',
+  { id: 'conv', name: 'Conveyance Incident',
+    secs: [['The casualty', ['who', 'nric', 'hs', 'un', 'hap', 'sym', 'con']], ['When and where', ['date', 'tm', 'loc', 'ac']], ['Conveyance', ['fa', 'rec', 'to', 'purp', 'by', 'dep', 'acc', 'stat', 'nok', 'stop', 'sts', 'vr']]],
     q: [
-      { k: 'veh', l: 'Vehicle or conveyance', o: ['the ammo truck', 'a Movexx tug', 'a trolley', 'the unit vehicle'], ph: 'Type the vehicle, e.g. the ammo truck' },
-      { k: 'who', l: 'Driver or operator (rank and name)', ph: 'Mr Tan Ah Kow' },
-      { k: 'nric', l: 'Masked NRIC (leave blank if not needed)', ph: 'TXXXX123A' },
-      { k: 'cargo', l: 'What was being conveyed?', v: 'ammunition', o: ['ammunition', 'personnel', 'range stores', 'nothing (empty)'] },
-      { k: 'route', l: 'From where to where?', ph: 'from CAS to Range 3' },
-      { k: 'hap', l: 'What happened?', o: ['collided with a stationary object', 'skidded on the wet road', 'lost part of its load', 'broke down'], ph: 'Type what happened' },
-      { k: 'dmg', l: 'Damage', v: 'No damage', o: ['No damage'], ph: 'No damage, or type the damage', s: { 'No damage': () => 'There was no damage to the vehicle or property.' } },
-      { k: 'inj', l: 'Anyone hurt?', v: 'No', o: ['No'], ph: 'No, or type who was hurt and how', s: { 'No': () => 'There were no injuries to any personnel.' } },
-      { k: 'amm', l: 'Ammunition', v: 'All ammunition accounted for', o: ['All ammunition accounted for', 'No ammunition involved'], ph: 'or type e.g. 1 box damaged, all rounds accounted for',
-        s: { 'All ammunition accounted for': () => 'All ammunition was checked and accounted for.', 'No ammunition involved': () => '' } },
-      { k: 'act', l: 'Action taken', o: ['The area was cordoned off and the vehicle was recovered', 'The load was re-secured and the conveyance continued', 'A replacement vehicle was used to complete the conveyance'], ph: 'Type what was done' },
-      { k: 'vr', l: 'Verbal report to TRMC Ops room at (24hrs)', t: 'tm' }
+      { k: 'who', l: 'Casualty (rank and name)', ph: 'CPL Lim Jun Hao' },
+      { k: 'nric', l: 'Masked NRIC', ph: 'SXXXX456B' },
+      { k: 'hs', l: 'He or she', v: 'He', o: ['He', 'She'] },
+      { k: 'hap', l: 'What happened to the casualty?', o: ['complained of feeling unwell', 'reported to his commander that he was bleeding from his ear canal', 'showed signs of heat injury', 'fell and injured his ankle'], ph: 'Type what happened' },
+      { k: 'sym', l: 'Symptoms or injury details (optional)', ph: 'e.g. dizziness and vomiting' },
+      { k: 'con', l: 'Condition when attended to', o: ['conscious and alert', 'drowsy but responsive', 'not responsive'], ph: 'Type the condition' },
+      { k: 'fa', l: 'Who attended to the casualty?', o: ['MMRC Range Supervising Officer brought him to the FAP', 'the range medic attended to him on site', 'the unit medic attended to him on site'], ph: 'Type who and what they did' },
+      { k: 'rec', l: 'What did the paramedic recommend? (optional)', o: ['sending him to PLC Medical Centre for further assessment'], ph: 'Type the recommendation' },
+      { k: 'to', l: 'Conveyed to', o: ['PLC Medical Centre', 'Ng Teng Fong General Hospital', 'National University Hospital'], ph: 'Type the hospital or medical centre' },
+      { k: 'purp', l: 'For (optional)', o: ['for further treatment', 'for further medical assessment and treatment'], ph: 'Type why' },
+      { k: 'by', l: 'Conveyed by (optional)', o: ['SCDF ambulance', 'unit ambulance', 'unit vehicle'], ph: 'Type how' },
+      { k: 'dep', l: 'Left MMRC at (24hrs, blank if not left yet)', t: 'tm' },
+      { k: 'acc', l: 'Accompanied by (optional)', o: ['the unit medic', 'an officer from his unit'], ph: 'Type who went with the casualty' },
+      { k: 'stat', l: 'Latest condition (optional)', o: ['Pending update from the hospital', 'Treated and discharged', 'Warded for observation'], ph: 'Type the latest update',
+        s: { 'Pending update from the hospital': () => 'MMRC will update on the casualty\'s condition when more information is available.', 'Treated and discharged': a => igHe(a) + ' was treated and discharged.', 'Warded for observation': a => igHe(a) + ' was warded for observation.' } },
+      { k: 'nok', l: 'Next-of-kin (optional)', o: ['Informed by the unit'], ph: 'Leave blank if not yet', s: { 'Informed by the unit': () => 'The unit has informed the next-of-kin.' } },
+      { k: 'stop', l: 'Effect on live firing', o: ['Not affected', 'Stopped, then resumed', 'Stopped for the day'], ph: 'Type what happened to the range',
+        s: { 'Not affected': () => 'Live firing was not affected.', 'Stopped, then resumed': () => 'Live firing was stopped and resumed after the casualty was conveyed.', 'Stopped for the day': () => 'Live firing was stopped for the day.' } },
+      { k: 'sts', l: 'Closing line (optional)', o: ['No further action is required from MMRC', 'Status: No further assistance required'], ph: 'Type the closing line' },
+      { k: 'vr', l: 'Verbal report to TRMC Ops Room at (24hrs)', t: 'tm' }
     ],
+    title: a => 'Conveyance of Serviceman to ' + igF(a.to, 'hospital or medical centre'),
     body: a => {
-      const cargo = String(a.cargo || '').trim(), nric = String(a.nric || '').trim();
-      const conv = /^nothing/i.test(cargo) ? 'was travelling' : 'was conveying ' + igF(cargo, 'what was conveyed');
-      const route = String(a.route || '').trim();
-      return { who: igF(a.who, 'rank and name') + (nric ? ' (' + nric + ')' : '') + ' from ' + igF(a.un, 'unit'),
-        what: 'At about ' + igF(a.tm, 'time') + 'hrs, during ' + igF(a.ac, 'activity') + ', ' + igF(a.veh, 'vehicle') + ' driven by ' + igF(a.who, 'rank and name') + ' ' + conv + (route ? ' ' + route : '') + ' when it ' + igF(a.hap, 'what happened') + '.',
-        p: [igPick(igQ('conv', 'dmg'), a), igPick(igQ('conv', 'inj'), a), igPick(igQ('conv', 'amm'), a), igSen(a.act)] };
-    } }
+      const he = igHe(a);
+      return igWhat(a).concat([igSen(igPro(a, a.fa)) + igOpt(' The paramedic recommended ', igPro(a, a.rec), '.'),
+        okHM(a.dep || '') ? 'At ' + a.dep + 'hrs, ' + he.toLowerCase() + ' was conveyed to ' + igF(a.to, 'hospital or medical centre') + igOpt(' by ', a.by) + igOpt(' ', a.purp) + igOpt(', accompanied by ', igPro(a, a.acc)) + '.'
+          : he + ' will be conveyed to ' + igF(a.to, 'hospital or medical centre') + igOpt(' by ', a.by) + igOpt(' ', a.purp) + '.' + igOpt(' ' + he + ' will be accompanied by ', igPro(a, a.acc), '.'),
+        igPick(igQ('conv', 'stat'), a), igPick(igQ('conv', 'nok'), a), igPick(igQ('conv', 'stop'), a), igSen(a.sts)]);
+    } },
+  { id: 'cb', name: 'Contraband Detection', locO: ['Security Lane 1', 'Security Lane 2', 'X-Ray Lane 1'],
+    secs: [['When and where', ['date', 'tm', 'loc', 'ctx']], ['The person', ['who', 'nric', 'un']], ['What was found', ['item', 'det', 'how', 'found', 'hto', 'uact', 'mact', 'vr']]],
+    q: [
+      { k: 'who', l: 'Person (rank and name)', ph: 'CPL (NS) Muhammad Hafiz Bin Jasni' },
+      { k: 'nric', l: 'Masked NRIC', ph: 'SXXXX516A' },
+      { k: 'ctx', l: 'When was it found?', o: ['during in-processing', 'during outpro to lunch', 'during outpro at the end of training'], ph: 'Type when' },
+      { k: 'item', l: 'What was found?', o: ['contraband cigarettes', 'a vape', 'a camera phone'], ph: 'Type what was found' },
+      { k: 'det', l: 'Found by', o: ['MMRC SO', 'MMRC security staff'], ph: 'Type who' },
+      { k: 'how', l: 'How?', o: ['using HHMD', 'via x-ray machine', 'during bag check'], ph: 'Type how' },
+      { k: 'found', l: 'Where on the person? (optional)', o: ['in his right thigh pocket', 'in his left thigh pocket', 'in his bag'], ph: 'Type where it was' },
+      { k: 'hto', l: 'Handed over to', o: ['the Unit POC'], ph: 'e.g. the Unit POC, LTA John Quek' },
+      { k: 'uact', l: 'Unit action (optional)', o: ['Unit to investigate'], ph: 'Type what the unit will do', s: { 'Unit to investigate': () => 'The Unit will be conducting an investigation into the matter.' } },
+      { k: 'mact', l: 'Further action by MMRC (optional)', o: ['None'], ph: 'Type any further action', s: { 'None': () => 'No further action is required from MMRC.' } },
+      { k: 'vr', l: 'Verbal report to TRMC Ops Room at (24hrs)', t: 'tm' }
+    ],
+    title: a => 'Detection of ' + igF(a.item, 'what was found') + ' on SAF personnel',
+    body: a => {
+      const loc = String(a.loc || '').trim(), at = loc ? ' at ' + (/^mmrc\b/i.test(loc) ? loc : 'MMRC ' + loc) : '';
+      const item = igF(a.item, 'what was found'), the = /^an? /i.test(item) ? item.replace(/^an? /i, 'the ') : 'the ' + item, pl = !/^an? /i.test(item) && /s$/i.test(item);
+      return [igOpt('', igCap(a.ctx), at + ', ') + (String(a.ctx || '').trim() ? igF(a.det, 'who found it') : igCap(igF(a.det, 'who found it'))) + ' detected that ' + igF(a.who, 'rank and name') + ' was in possession of ' + item + igOpt(' ', a.how) + '.' + igOpt(pl ? ' They were found ' : ' It was found ', a.found, '.'),
+        igCap(the) + (pl ? ' were' : ' was') + ' handed over to ' + igF(a.hto, 'who it was handed to') + '.' + igOpt(' ', igPick(igQ('cb', 'uact'), a)),
+        igPick(igQ('cb', 'mact'), a)];
+    } },
+  { id: 'rai', name: 'RAI Detection', locO: ['X-Ray Lane 1', 'X-Ray Lane 2'],
+    secs: [['When and where', ['date', 'tm', 'loc']], ['The person', ['who', 'nric', 'un', 'why']], ['The RAI', ['qty', 'how', 'found', 'lot', 'disp', 'plad', 'vr']]],
+    q: [
+      { k: 'who', l: 'Person (rank and name)', ph: 'MAJ Allen Toh' },
+      { k: 'nric', l: 'Masked NRIC', ph: 'SXXXX123A' },
+      { k: 'why', l: 'Why was the person entering MMRC?', o: ['for live firing', 'for range conduct'], ph: 'e.g. in preparation for MINDEF Experiential Programme (MEP)' },
+      { k: 'qty', l: 'What was detected?', o: ['1 x 5.56mm RAI', '1 x 7.62mm RAI', '1 x 9mm RAI'], ph: 'Type, e.g. 2 x 5.56mm RAI' },
+      { k: 'how', l: 'How was it detected?', o: ['via x-ray machine by MMRC security staff', 'during bag check by MMRC security staff'], ph: 'Type how' },
+      { k: 'found', l: 'Where was it found? (optional)', o: ['in his field pack', 'in his uniform pocket', 'in his personal bag'], ph: 'e.g. in the sand bag in the Alice Pack' },
+      { k: 'lot', l: 'MMRC lot? (monogram inscription)', o: ['Not MMRC lot', 'MMRC lot', 'Cannot tell'], ph: 'Type what was found',
+        s: { 'Not MMRC lot': () => 'Based on the monogram inscription, the detected RAI does not belong to MMRC lot.', 'MMRC lot': () => 'Based on the monogram inscription, the detected RAI belongs to MMRC lot.', 'Cannot tell': () => 'The monogram inscription could not be read to tell which lot the detected RAI belongs to.' } },
+      { k: 'disp', l: 'What happens to the RAI?', o: ['Safekeep in MMRC, return to PLAD', 'Handed over to the unit'], ph: 'Type what was done with it',
+        s: { 'Safekeep in MMRC, return to PLAD': a => 'The ' + igF(a.qty, 'RAI') + ' will be safekept in MMRC and returned to PLAD on ' + (igDateS(a.plad) || '[date]') + '.', 'Handed over to the unit': a => 'The ' + igF(a.qty, 'RAI') + ' was handed over to ' + igF(a.un, 'unit') + '.' } },
+      { k: 'plad', l: 'Return to PLAD on', t: 'date', if: a => /^safekeep in mmrc, return to plad$/i.test(String(a.disp || '').trim()) },
+      { k: 'vr', l: 'Verbal report to TRMC Ops Room at (24hrs)', t: 'tm' }
+    ],
+    title: a => 'Detection of ' + igF(a.qty, 'what was detected') + ' during in-processing',
+    body: a => [igOpt(igF(a.who, 'rank and name') + ' was entering MMRC ', a.why, '.'),
+      'During in-processing at ' + igF(a.loc, 'location') + ', ' + igF(a.qty, 'what was detected') + ' was detected ' + igF(a.how, 'how it was detected') + '.' + igOpt(' The RAI was found ', a.found, '.'),
+      igPick(igQ('rai', 'lot'), a), igPick(igQ('rai', 'disp'), a)] }
 ];
 const igQ = (id, k) => INC_G.find(g => g.id === id).q.find(q => q.k === k);
 function igText(g, a){
-  const b = g.body(a), loc = String(a.loc || '').trim();
-  const L = [(a.gr || greeting()) + ' Sirs, MMRC would like to report ' + g.what + ' incident.', '', 'Details of the incident are as follows:', '',
-    '1) When:', (a.date ? incDate(a.date) : '[date]') + ', at about ' + igF(a.tm, 'time') + 'hrs', '',
+  const loc = String(a.loc || '').trim();
+  const L = [(a.gr || greeting()) + ' Sirs, MMRC would like to report an incident, details as follows:', '', igCap(g.title(a)) + ':', '',
+    '1) When:', (igDate(a.date) || '[date]') + ' at about ' + igF(a.tm, 'time') + 'hrs', '',
     '2) Where:', loc ? (/^mmrc\b/i.test(loc) ? loc : 'MMRC ' + loc) : '[range / location]', '',
-    '3) Who:', b.who, '', '4) What:', b.what];
-  b.p.filter(Boolean).forEach(x => L.push('', x));
-  L.push('', 'The verbal report to TRMC Ops room was made at ' + igF(a.vr, 'time') + 'hrs.');
+    '3) Who:', igWho(a), '', '4) What:'];
+  g.body(a).filter(Boolean).forEach(x => L.push('', x));
+  L.push('', 'More details will be furnished in the IR.', '', 'The verbal reporting to TRMC Ops Room was completed at about ' + igF(a.vr, 'time') + 'hrs.');
   return L.join('\n');
 }
 function drawIncG(g){
@@ -5918,11 +5983,15 @@ function drawIncG(g){
   const C = [
     { k: 'date', l: 'Date', t: 'date' },
     { k: 'tm', l: 'Time (24hrs)', t: 'tm' },
-    { k: 'loc', l: 'Range / Location', o: uniq(rg.map(r => r.range).concat(['CAS'])), ph: 'Type the range or place' },
+    { k: 'loc', l: 'Range / Location', o: uniq((g.locO || []).concat(rg.map(r => r.range), ['CAS'])), ph: 'Type the range or place' },
     { k: 'un', l: 'Unit', o: uniq(rg.map(r => r.unit)), ph: 'Type the unit' },
-    { k: 'ac', l: 'Activity', o: uniq(rg.map(r => r.tf)), ph: 'e.g. IWQ Stage 2 Practice 3' }
+    { k: 'ac', l: 'Activity (optional)', ph: 'e.g. Section Live Firing' }
   ];
-  const QS = C.concat(g.q);
+  const QS = C.concat(g.q), byK = {};
+  QS.forEach(q => { byK[q.k] = q; });
+  const secs = g.secs || [['When and where', C.map(q => q.k)], ['About the incident', g.q.map(q => q.k)]];
+  const shown = [].concat(...secs.map(x => x[1]));
+  g.q.forEach(q => { if (!shown.includes(q.k)) secs[secs.length - 1][1].push(q.k); });
   const fresh = () => { const o = { date: S.today, tm: nowHM(), gr: greeting() }; QS.forEach(q => { if (o[q.k] == null) o[q.k] = q.v || ''; }); return o; };
   const v = S.incG[g.id] = S.incG[g.id] || fresh();
   const box = q => {
@@ -5935,11 +6004,7 @@ function drawIncG(g){
   $('#incb').innerHTML = `<div class="sec incf igf">
       <div class="igh"><h3 style="margin:0">${esc(g.name)}</h3><button class="btn ghost ib" id="ig-clr">Clear</button></div>
       <p class="small muted" style="margin:4px 0 12px">Answer in the boxes. The buttons under a box only fill it in; type your own words if none fit. The statement below is written from your answers.</p>
-      <h4 class="igs">When and where</h4>
-      <div class="igg igg2">${C.slice(0, 2).map(box).join('')}</div>
-      ${C.slice(2).map(box).join('')}
-      <h4 class="igs">About the incident</h4>
-      ${g.q.map(box).join('')}
+      ${secs.map(([t, ks]) => `<h4 class="igs">${esc(t)}</h4>` + ks.map((k, i) => k === 'tm' && ks[i - 1] === 'date' ? '' : k === 'date' && ks[i + 1] === 'tm' ? `<div class="igg igg2">${box(byK.date)}${box(byK.tm)}</div>` : box(byK[k])).join('')).join('')}
     </div>
     <h3>Statement</h3>
     <div id="wa-drn"></div><div id="inc-edn"></div>
@@ -5963,7 +6028,7 @@ function drawIncG(g){
     $('#incb').querySelectorAll('[data-igk]').forEach(b => b.setAttribute('aria-pressed', String(String(v[b.dataset.igk] || '').trim().toLowerCase() === b.dataset.igv.toLowerCase())));
   };
   const setV = (k, val) => { v[k] = val; const el = $('#incb [data-ig="' + k + '"]'); if (el && el.value !== val) el.value = val; };
-  const fromRange = val => { const r = rg.find(x => x.range.toUpperCase() === String(val).trim().toUpperCase()); if (r) { if (r.unit) setV('un', r.unit); if (r.tf) setV('ac', r.tf); } };
+  const fromRange = val => { const r = rg.find(x => x.range.toUpperCase() === String(val).trim().toUpperCase()); if (r) { if (r.unit) setV('un', r.unit); } };
   $('#incb').querySelectorAll('[data-ig]').forEach(el => el.oninput = () => {
     const k = el.dataset.ig, q = QS.find(x => x.k === k);
     if (q && q.t === 'tm') { el.value = el.value.replace(/[^0-9]/g, '').slice(0, 4); el.classList.toggle('bad', el.value.length === 4 && !okHM(el.value)); }
