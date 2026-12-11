@@ -1312,8 +1312,22 @@ function validateForm(){
   return true;
 }
 
+/* PDF name: "RAI DD_MM_YYYY", with "Signed " in front when the Security APO has to sign
+   (RAI rounds found, so the Security APO block shows). Used for Save to Drive and as the
+   suggested name when saving from the print dialog. */
+function raiFileBase(){
+  const formDate = document.getElementById("handoverDate").value || new Date().toISOString().slice(0,10);
+  const [yy, mm, dd] = formDate.split("-");
+  const secSigned = securitySignoffBlock.style.display !== "none";
+  return (secSigned ? "Signed " : "") + "RAI " + dd + "_" + mm + "_" + yy;
+}
+
 document.getElementById("pdfBtn").addEventListener("click", ()=>{
   if(!validateForm()) return;
+  const pageTitle = document.title;
+  document.title = raiFileBase();              // the print dialog names the PDF after the page title
+  const back = () => { document.title = pageTitle; window.removeEventListener("afterprint", back); };
+  window.addEventListener("afterprint", back);
   window.print();
 });
 
@@ -1493,8 +1507,7 @@ driveBtn.addEventListener("click", async ()=>{
 
   const now = new Date();
   const formDate = document.getElementById("handoverDate").value || now.toISOString().slice(0,10);
-  const [yy, mm, dd] = formDate.split("-");
-  const fileName = "RAI " + dd + "_" + mm + "_" + yy + ".pdf";
+  const fileName = raiFileBase() + ".pdf";
 
   try{
     setDriveStatus("pending", "Creating PDF…");
