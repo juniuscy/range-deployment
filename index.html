@@ -6985,15 +6985,18 @@ function drawBoardDay(wk){        // v2: drawBoard (v2ui.js) shows this or the w
     const sel = wk.days.map((x, i) => {
       const n = x.ranges.filter(r => r.active).length;
       const medep = x.ranges.some(r => r.people.includes(me)) || x.duties.some(y => y.mainPeople.concat(y.sparePeople).includes(me)) || x.medics.some(y => y.people.includes(me));
-      const nc = clashesOn(x).length, ng = noApoOn(x).length;
+      const nd = Object.keys(doublesOn(x)).length, nc = clashesOn(x).length + nd, ng = noApoOn(x).length;
       const live = x.ranges.filter(r => r.active);
       const hx = live.some(r => extOf(r.rmk) || splitOf(r.emp)), ha = live.some(r => isApsTf(r.tf));
       const bd = (wk.bdays || {})[x.date] || [];
-      const tip = [nc && nc + ' to cover', ng && ng + ' without APO', bd.length && 'Birthday: ' + bd.join(', ')].filter(Boolean).join(', ');
+      const tip = [nc - nd && (nc - nd) + ' to cover', nd && nd + ' posted twice', ng && ng + ' without APO', bd.length && 'Birthday: ' + bd.join(', ')].filter(Boolean).join(', ');
       return `<button data-i="${i}" aria-pressed="${i===S.dayIdx}" class="${n >= 6 ? 'full ' : n === 5 ? 'busy ' : ''}${medep ? 'medep' : ''}${nc ? ' hasclash' : ng ? ' hasgap' : ''}${bd.length ? ' hasbday' : ''}" ${tip ? `title="${esc(tip)}"` : ''}>${bd.length ? PARTY_CAP : ''}${hx || ha ? `<span class="mk">${hx ? '<u class="e" title="Extended hours"></u>' : ''}${ha ? '<u class="a" title="APS range"></u>' : ''}</span>` : ''}<span>${DOW[i]}</span><b>${pd(x.date).getDate()}</b><i>${n} rng</i></button>`;
     }).join('');
     const away = awayOn(d);
     const dayClash = clashesOn(d), dayGap = noApoOn(d);
+    const dbl = doublesOn(d), dblNames = Object.keys(dbl);
+    const isDbl = (n, where) => !!(dbl[n] && dbl[n][where]);
+    const dblLine = (names, where) => names.filter(n => isDbl(n, where)).map(n => `<div class="why">\u26A0 ${esc(n)} is also on ${esc(dbl[n][where].join(', '))}</div>`).join('');
     const whyLine = names => names.filter(n => away[n]).map(n => `<div class="why">\u26A0 ${esc(away[n].join(', '))}</div>`).join('');
     const ranges = d.ranges.map(r => {
       const slot = `data-slot="range|${esc(r.range)}"`;
@@ -7001,14 +7004,14 @@ function drawBoardDay(wk){        // v2: drawBoard (v2ui.js) shows this or the w
       const mine = r.people.indexOf(me) >= 0;
       const tl = v2TfLine(r), meta = [['TF', tl.tf], ['Unit', r.unit], ['', tl.dur], ['', r.rmk], ['Note', r.note]].filter(m => m[1])
         .map(m => `<span>${m[0] ? m[0]+' ' : ''}<b>${esc(m[1])}</b></span>`).join('');
-      const bad = r.people.some(n => away[n]);
+      const bad = r.people.some(n => away[n] || isDbl(n, r.range));
       const gap = !String(r.emp || '').trim();
       const sp = splitOf(r.emp);
       const isExt = (!!extOf(r.rmk) || !!sp) && !gap;
       const isAps = !gap && !isExt && isApsTf(r.tf);
       return `<div class="rg${bad ? ' clash' : gap ? ' noapo' : mine ? ' mine' : ''}${isExt ? ' ext' : ''}${isAps ? ' aps' : ''}" ${slot}><div class="code">${esc(r.range)}</div><div class="body">
         <div class="ppl">${sp ? splitHtml(sp) : r.emp ? esc(r.emp) : '<span class="none">No APO assigned</span>'}${!sp && extOf(r.rmk) ? ` <span class="extag">EXT ${esc(hrs(extOf(r.rmk)))}</span>` : ''}${r.sup ? ` <em>with ${esc(r.sup)}</em>` : ''}</div>
-        ${whyLine(r.people)}<div class="meta">${meta}</div></div></div>`;
+        ${whyLine(r.people)}${dblLine(r.people, r.range)}<div class="meta">${meta}</div></div></div>`;
     }).join('');
     const duties = d.duties.filter(x => edAll || x.main || x.spare);
     const medics = d.medics.filter(x => ed || x.who);
@@ -7019,13 +7022,13 @@ function drawBoardDay(wk){        // v2: drawBoard (v2ui.js) shows this or the w
         <div><b>Managers</b> (reserve) - ${freeMg.length ? esc(freeMg.join(', ')) : '<span class="muted">none</span>'}</div>
         <div><b>Backup medics</b> - ${freeBk.length ? esc(freeBk.join(', ')) : '<span class="muted">none</span>'}</div></td></tr>`;
     const dutyT = `<h3>Duties</h3><div class="scroll"><table class="t"><tr><th>Duty</th><th>Main</th><th>Spare</th></tr>
-      ${duties.map(x => { const ppl = x.mainPeople.concat(x.sparePeople), bad = ppl.some(n => away[n]);
+      ${duties.map(x => { const ppl = x.mainPeople.concat(x.sparePeople), bad = ppl.some(n => away[n]) || x.mainPeople.some(n => isDbl(n, x.duty + ' main')) || x.sparePeople.some(n => isDbl(n, x.duty + ' spare'));
         const dx = splitOf(x.main) ? '' : ppl.map(n => (d.report || {})[n]).filter(Boolean)[0];
-        return `<tr data-slot="duty|${esc(x.duty)}" class="${bad ? 'clash' : ppl.indexOf(me)>=0 ? 'mine' : ''}"><td>${esc(x.duty)}${dx ? ` <span class="extag">EXT ${esc(hrs(dx))}</span>` : ''}</td><td>${splitOf(x.main) ? splitHtml(splitOf(x.main)) : esc(x.main)}${whyLine(x.mainPeople)}</td><td>${esc(x.spare)}${whyLine(x.sparePeople)}</td></tr>`; }).join('')}
+        return `<tr data-slot="duty|${esc(x.duty)}" class="${bad ? 'clash' : ppl.indexOf(me)>=0 ? 'mine' : ''}"><td>${esc(x.duty)}${dx ? ` <span class="extag">EXT ${esc(hrs(dx))}</span>` : ''}</td><td>${splitOf(x.main) ? splitHtml(splitOf(x.main)) : esc(x.main)}${whyLine(x.mainPeople)}${dblLine(x.mainPeople, x.duty + ' main')}</td><td>${esc(x.spare)}${whyLine(x.sparePeople)}${dblLine(x.sparePeople, x.duty + ' spare')}</td></tr>`; }).join('')}
       ${undepRow}</table></div>`;
     const medicT = medics.length ? `<h3>Medics</h3><div class="scroll"><table class="t"><tr><th>Role</th><th>Name</th><th>At</th></tr>
-      ${medics.map(x => { const bad = x.people.some(n => away[n]);
-        return `<tr data-slot="medic|${esc(x.role)}" class="${bad ? 'clash' : x.people.indexOf(me)>=0 ? 'mine' : ''}"><td>${esc(x.role)}</td><td>${esc(x.who)}${whyLine(x.people)}</td><td>${esc(x.loc)}</td></tr>`; }).join('')}</table></div>` : '';
+      ${medics.map(x => { const bad = x.people.some(n => away[n] || isDbl(n, x.role));
+        return `<tr data-slot="medic|${esc(x.role)}" class="${bad ? 'clash' : x.people.indexOf(me)>=0 ? 'mine' : ''}"><td>${esc(x.role)}</td><td>${esc(x.who)}${whyLine(x.people)}${dblLine(x.people, x.role)}</td><td>${esc(x.loc)}</td></tr>`; }).join('')}</table></div>` : '';
     const rgs = reportGroups(d);
     const awayT = (d.absences.length || rgs.length) ? `<h3>Away and notes</h3><div class="scroll"><table class="t">
       ${rgs.map(g => `<tr class="${g.names.indexOf(me)>=0?'mine':''}"><th style="width:34%"><span class="extag">EXT</span> Report ${esc(hrs(g.t))}</th><td>${esc(g.names.join(', '))}</td></tr>`).join('')}
@@ -7048,6 +7051,9 @@ function drawBoardDay(wk){        // v2: drawBoard (v2ui.js) shows this or the w
       ${dayClash.length ? `<div class="note red"><b>${dayClash.length} posting${dayClash.length === 1 ? '' : 's'} to cover</b> (deployed but away):
         <ul style="margin:4px 0 0;padding-left:18px">${dayClash.map(c => `<li><b>${esc(c.where)}</b>: ${esc(c.name)} (${esc(c.why)})</li>`).join('')}</ul>
         ${admin ? '<div class="small" style="margin-top:6px">Tap <b>Edit deployment</b>, then the red range or row, to put someone else in.</div>' : ''}</div>` : ''}
+      ${dblNames.length ? `<div class="note red"><b>${dblNames.length} ${dblNames.length === 1 ? 'person' : 'people'} posted more than once:</b>
+        <ul style="margin:4px 0 0;padding-left:18px">${dblNames.map(n => `<li><b>${esc(n)}</b>: ${esc(Object.keys(dbl[n]).join(', '))}</li>`).join('')}</ul>
+        ${admin ? '<div class="small" style="margin-top:6px">Tap <b>Edit deployment</b>, then one of the red ranges or rows, to put someone else in. (AM / PM halves and Ammo admin + RAI Party are not counted.)</div>' : ''}</div>` : ''}
       ${dayGap.length ? `<div class="note yellow"><b>${dayGap.length} range${dayGap.length === 1 ? '' : 's'} without an APO:</b> ${esc(dayGap.map(r => r.range).join(', '))}
         ${admin ? '<div class="small" style="margin-top:4px">Tap <b>Edit deployment</b>, then the yellow range, to assign one.</div>' : ''}</div>` : ''}
       ${editbar}
@@ -7145,6 +7151,27 @@ function clashesOn(day){
   day.ranges.forEach(r => chk(r.people, r.range));
   day.duties.forEach(x => { chk(x.mainPeople, x.duty + ' main'); chk(x.sparePeople, x.duty + ' spare'); });
   day.medics.forEach(m => chk(m.people, m.role));
+  return out;
+}
+/* People posted in more than one place that day. AM / PM halves of a split don't clash with each other,
+   and Ammo admin + RAI Party is a double-up the auto-plan makes on purpose. Returns { name: { where: [other places] } } */
+function doublesOn(day){
+  const occ = {};
+  const add = (n, where, ses, key) => (occ[n] = occ[n] || []).push({ where, ses, key });
+  const split = (text, people, where, key) => {
+    const sp = splitOf(text);
+    const am = sp ? namesIn(sp.am) : [], pm = sp ? sp.pmNames : [];
+    people.forEach(n => add(n, where, am.includes(n) && !pm.includes(n) ? 'AM' : pm.includes(n) && !am.includes(n) ? 'PM' : 'Full', key));
+  };
+  day.ranges.forEach(r => split(r.emp, r.people, r.range, ''));
+  day.duties.forEach(x => { split(x.main, x.mainPeople, x.duty + ' main', lettersKey(x.duty) + ':main'); x.sparePeople.forEach(n => add(n, x.duty + ' spare', 'Full', '')); });
+  day.medics.forEach(m => m.people.forEach(n => add(n, m.role, 'Full', '')));
+  const ok = (a, b) => (a.ses === 'AM' && b.ses === 'PM') || (a.ses === 'PM' && b.ses === 'AM') || a.where === b.where
+    || [a.key, b.key].sort().join('|') === 'AMMOADMIN:main|RAIPARTY:main';
+  const out = {};
+  Object.keys(occ).forEach(n => { const o = occ[n];
+    o.forEach((a, i) => o.forEach((b, j) => { if (i === j || ok(a, b)) return;
+      const m = (out[n] = out[n] || {}); (m[a.where] = m[a.where] || []).includes(b.where) || m[a.where].push(b.where); })); });
   return out;
 }
 function freeOn(day, role){
