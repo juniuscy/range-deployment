@@ -322,6 +322,11 @@ textarea{min-height:80px;resize:vertical}
 .ortick input{width:20px;height:20px;flex:none;margin:0}
 .oracts .btn{width:100%}
 .oradd .btn{width:100%;text-align:center;justify-content:center}
+.pbox{border:2px dashed var(--muted);border-radius:var(--r-md);min-height:190px;max-height:52vh;overflow:auto;display:flex;align-items:center;justify-content:center;padding:10px;background:#fff;cursor:text;outline:none;caret-color:transparent}
+.pbox:focus{border-color:var(--steel);background:var(--steel-soft)}
+.pbox img{max-width:100%;height:auto;display:block}
+.pbhint{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;color:var(--muted);pointer-events:none;user-select:none}
+.pbhint b{font-size:18px;color:var(--ink)}
 @media (max-width:480px){.row2.oradd{grid-template-columns:minmax(0,1fr)}}
 .row2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 .row2>label.f{min-width:0}
@@ -8358,11 +8363,12 @@ function offParse(lines){
   const anyOil = lines.some(l => /\bOIL\b/i.test(l));
   lines.forEach(l0 => {
     const l = String(l0 || '').replace(/[|"“”`~_\[\]{}]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (l.length > 300) return;
     if (anyOil && !/\bOIL\b/i.test(l)) return;
     const m = /^(.*?[A-Za-z][A-Za-z .,'@\/()-]*?)\s+(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4})(?:\s+(\d{1,2})[.\/-](\d{1,2})[.\/-](\d{2,4}))?/.exec(l);
     if (!m) return;
     const full = offFull(m[1]).replace(/^(NAME|STAFF)\s+/, '');
-    if (!full || full.length < 3 || /^(NAME|STAFF NAME|EMPLOYEE)$/.test(full)) return;
+    if (!full || full.length < 3 || full.length > 60 || full.split(' ').length > 8 || /\d/.test(full) || /^(NAME|STAFF NAME|EMPLOYEE)$/.test(full)) return;
     const ymd = (d, mo, y) => { y = +y < 100 ? 2000 + +y : +y; return y + '-' + String(+mo).padStart(2, '0') + '-' + String(+d).padStart(2, '0'); };
     const a = ymd(m[2], m[3], m[4]), b = m[5] ? ymd(m[5], m[6], m[7]) : a;
     if (isNaN(pd(a)) || b < a || addD(a, 31) < b) return;
@@ -8601,24 +8607,59 @@ function drawOffRpt(){
 }
 /* paste: the Paste picture button reads the clipboard; Ctrl + V anywhere on the OIL Update / TTS page works too
    (a picture, or cells copied from the TTS Excel). Text pasted into a box on the page is left alone. */
-async function offRptPasteBtn(){
-  if (!navigator.clipboard || !navigator.clipboard.read) { toast('Press Ctrl + V on this page to paste the picture.', true); return; }
-  try {
-    for (const it of await navigator.clipboard.read()) {
-      const t = it.types.find(x => /^image\//.test(x));
-      if (t) { const b = await it.getType(t); offRptAdd(new File([b], 'pasted.' + (t.split('/')[1] || 'png'), { type: t })); return; }
-      if (it.types.includes('text/plain')) { const tx = await (await it.getType('text/plain')).text(); if (/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}/.test(tx)) { offRptAdd(null, tx.split(/\r?\n/).map(l => l.replace(/\t/g, '  '))); return; } }
+function offRptPasteBtn(){
+  let got = null;                                     // { file } or { lines }
+  const bg = document.createElement('div');
+  bg.className = 'sheet-bg';
+  bg.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pb-t">
+    <h3 id="pb-t">Paste the TTS picture</h3>
+    <p class="small muted" style="margin:0 0 10px">Snip the TTS list first (Win + Shift + S), then click in the box and press <b>Ctrl + V</b>. On a phone: press and hold in the box, then Paste.</p>
+    <div id="or-pbox" class="pbox" contenteditable="true" role="textbox" aria-label="Paste the picture here" spellcheck="false"></div>
+    <p class="small" id="pb-msg" style="margin:8px 0 0" aria-live="polite"></p>
+    <div class="acts"><button class="btn ghost" id="pb-x">Cancel</button><button class="btn" id="pb-ok">Read this picture</button></div></div>`;
+  document.body.appendChild(bg);
+  const box = $('#or-pbox', bg), msg = $('#pb-msg', bg);
+  const empty = () => { box.innerHTML = '<div class="pbhint"><b>Press Ctrl + V here</b><span>the picture will show here</span></div>'; };
+  empty();
+  const close = () => bg.remove();
+  const take = dt => {
+    const f = [...((dt && dt.files) || [])].find(x => /^image\//.test(x.type));
+    if (f) {
+      got = { file: new File([f], 'pasted.' + (f.type.split('/')[1] || 'png'), { type: f.type }) };
+      const u = URL.createObjectURL(got.file);
+      box.innerHTML = `<img src="${u}" alt="The pasted picture">`; msg.textContent = 'Picture pasted. Check it is the TTS list, then tap Read this picture (paste again to replace it).';
+      msg.style.color = ''; return;
     }
-    toast('No picture copied. Snip the TTS list first (Win + Shift + S), then paste.', true);
-  } catch(e) { toast('The browser did not allow reading the clipboard. Press Ctrl + V on this page instead.', true); }
+    const tx = (dt && dt.getData('text/plain')) || '';
+    const lines = tx.split(/\r?\n/).map(l => l.replace(/\t/g, '  ')), n = tx.trim() ? offParse(lines).length : 0;
+    if (n) { got = { lines }; box.innerHTML = '<div class="pbhint"><b>' + n + ' row' + (n === 1 ? '' : 's') + ' of the TTS list pasted</b><span>(cells copied from Excel)</span></div>'; msg.textContent = 'Tap Read this picture to use them.'; msg.style.color = ''; return; }
+    msg.textContent = tx.trim() ? 'That is not the TTS list. Paste the snipped picture of it.' : 'There was no picture to paste. Snip the TTS list first (Win + Shift + S).';
+    msg.style.color = 'var(--flag)';
+    if (!got) empty();
+  };
+  box.addEventListener('paste', e => { e.preventDefault(); e.stopPropagation(); take(e.clipboardData); });
+  box.addEventListener('drop', e => { e.preventDefault(); take(e.dataTransfer); });
+  box.addEventListener('dragover', e => e.preventDefault());
+  box.addEventListener('beforeinput', e => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); });   // nothing can be typed in the box
+  bg.addEventListener('click', e => { if (e.target === bg) close(); });
+  $('#pb-x', bg).onclick = close;
+  $('#pb-ok', bg).onclick = () => {
+    if (!got) { msg.textContent = 'Paste the picture into the box first (Ctrl + V).'; msg.style.color = 'var(--flag)'; box.focus(); return; }
+    close(); if (got.file) offRptAdd(got.file); else offRptAdd(null, got.lines);
+  };
+  setTimeout(() => box.focus(), 50);
 }
 document.addEventListener('paste', e => {
-  if (!document.getElementById('or-f') || !e.clipboardData) return;                 // only while OIL Update / TTS is open
+  if (!document.getElementById('or-f') || !e.clipboardData || document.getElementById('or-pbox')) return;   // only while OIL Update / TTS is open; the paste box handles its own
   const f = [...(e.clipboardData.files || [])].find(x => /^image\//.test(x.type));
   if (f) { e.preventDefault(); offRptAdd(new File([f], 'pasted.' + (f.type.split('/')[1] || 'png'), { type: f.type })); return; }
   if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target && e.target.tagName) || '') || (e.target && e.target.isContentEditable)) return;
   const tx = e.clipboardData.getData('text/plain') || '';
-  if (/\d{1,2}[.\/-]\d{1,2}[.\/-]\d{2,4}/.test(tx)) { e.preventDefault(); offRptAdd(null, tx.split(/\r?\n/).map(l => l.replace(/\t/g, '  '))); }
+  if (!tx.trim()) return;
+  const lines = tx.split(/\r?\n/).map(l => l.replace(/\t/g, '  '));
+  e.preventDefault();
+  if (!offParse(lines).length) { toast('What you pasted is not the TTS list. Paste a snipped picture of it, or its cells copied from Excel.', true); return; }
+  offRptAdd(null, lines);
 });
 /* a picture or file added (or text lines pasted): read it, match it, show it */
 async function offRptAdd(file, pasted){
@@ -8665,9 +8706,8 @@ async function admOil(){
     A().innerHTML = `
       <p class="small muted">Reads and writes your <b>AMO OILs</b> tab. When you approve an off day, the date goes into OIL TAKEN; half days also get "balance 1/2 day" in Remarks.</p>
       <div class="sec"><h3 style="margin-top:0">Weekly OIL to OFF DAY report</h3>
-        <p class="small muted">Add the TTS list of staff on OIL: a picture of it, or the Excel / CSV file. Each row is matched with AMO OILs for its Reasons and AM / PM / WD. Off days taken that week in AMO OILs but not on the list (e.g. half days) are added too. Saved in Google Drive, folder OPS Support: one Excel a year (e.g. "2026 AMO TTS Adjustment") with a tab for each report, named by the day it was made.</p>
         <div class="row2 oradd"><button type="button" class="btn" id="or-pv">Paste picture</button><label class="btn ghost" for="or-f">Add picture or file</label></div>
-        <p class="small muted" style="margin:6px 0 0">Snip the TTS list (e.g. Win + Shift + S), then tap <b>Paste picture</b> or press <b>Ctrl + V</b> on this page. Cells copied from the TTS Excel can be pasted the same way.</p>
+        <p class="small muted" style="margin:6px 0 0">Snip the TTS list (Win + Shift + S), tap <b>Paste picture</b> and paste it into the box. Pressing <b>Ctrl + V</b> on this page works too, and so do cells copied from the TTS Excel.</p>
         <input type="file" id="or-f" accept="image/*,.xlsx,.xls,.csv" style="display:none">
         <div id="or-out"></div></div>
       <div class="sec"><h3 style="margin-top:0">Add an earned off day</h3>
