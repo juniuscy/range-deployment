@@ -9116,6 +9116,7 @@ function attText(a){
     rows.forEach(r => {
       const hf = r.leave && r.leave.cat === c ? r.leave.half : '', tl = hf ? '' : (r.leave && r.leave.cat === c && r.leave.till) || r.till || '';
       if (r.status === c) out.push(B(titleCase(r.name)) + half(hf) + (ATT_REASON.includes(c) && r.reason ? ' (' + r.reason + ')' : '') + (tl ? ' (' + tillTxt(tl) + ')' : ''));
+      else if (hf) out.push(B(titleCase(r.name)) + half(hf));   // half-day leave of someone who clocked in (e.g. OIL PM): still listed
       (r.leave && r.leave.also || []).forEach(x => { if (x.cat === c && r.status !== c) out.push(B(titleCase(r.name)) + half(x.half) + (!x.half && x.till ? ' (' + tillTxt(x.till) + ')' : '')); });
     });
     if (c === 'Others') out.push.apply(out, laterTxt());
